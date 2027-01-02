@@ -38,7 +38,45 @@ abstract final class AppLogger {
 
   static List<AppLogEntry> recent() => List<AppLogEntry>.unmodifiable(_entries);
 
-  static String dump() => _entries.map((e) => e.format()).join('\n');
+  static String redactSecrets(String text) {
+    var out = text.replaceAll(
+      RegExp(r'Bearer\s+[A-Za-z0-9._~+/-]+=*', caseSensitive: false),
+      'Bearer ***',
+    );
+    out = out.replaceAll(
+      RegExp(r'--token\s+[0-9a-fA-F]+', caseSensitive: false),
+      '--token ***',
+    );
+    out = out.replaceAllMapped(
+      RegExp(
+        r'("(?:token|api[_-]?key|secret|password|authorization)"\s*:\s*")[^"]*(")',
+        caseSensitive: false,
+      ),
+      (m) => '${m.group(1)}***${m.group(2)}',
+    );
+    out = out.replaceAllMapped(
+      RegExp(
+        r'''((?:token|api[_-]?key|secret|password)\s*[=:]\s*)['"]?[^\s,\"}]+''',
+        caseSensitive: false,
+      ),
+      (m) => '${m.group(1)}***',
+    );
+    out = out.replaceAll(
+      RegExp(r'\b(?:sk|ghp|gho|xoxb|xoxp)-[A-Za-z0-9_-]{10,}\b'),
+      '***',
+    );
+    return out;
+  }
+
+  /// Exports recent log entries with secrets redacted, optionally keeping only
+  /// the newest [maxLines] entries (suitable for diagnostics reports).
+  static String dump({int? maxLines}) {
+    final entries =
+        maxLines != null && maxLines >= 0 && _entries.length > maxLines
+        ? _entries.skip(_entries.length - maxLines)
+        : _entries;
+    return entries.map((e) => redactSecrets(e.format())).join('\n');
+  }
 
   static void clear() => _entries.clear();
 
@@ -47,32 +85,52 @@ abstract final class AppLogger {
     String message, {
     Object? error,
     StackTrace? stackTrace,
-  }) =>
-      _log(AppLogLevel.debug, scope, message, error: error, stackTrace: stackTrace);
+  }) => _log(
+    AppLogLevel.debug,
+    scope,
+    message,
+    error: error,
+    stackTrace: stackTrace,
+  );
 
   static void info(
     String scope,
     String message, {
     Object? error,
     StackTrace? stackTrace,
-  }) =>
-      _log(AppLogLevel.info, scope, message, error: error, stackTrace: stackTrace);
+  }) => _log(
+    AppLogLevel.info,
+    scope,
+    message,
+    error: error,
+    stackTrace: stackTrace,
+  );
 
   static void warn(
     String scope,
     String message, {
     Object? error,
     StackTrace? stackTrace,
-  }) =>
-      _log(AppLogLevel.warn, scope, message, error: error, stackTrace: stackTrace);
+  }) => _log(
+    AppLogLevel.warn,
+    scope,
+    message,
+    error: error,
+    stackTrace: stackTrace,
+  );
 
   static void error(
     String scope,
     String message, {
     Object? error,
     StackTrace? stackTrace,
-  }) =>
-      _log(AppLogLevel.error, scope, message, error: error, stackTrace: stackTrace);
+  }) => _log(
+    AppLogLevel.error,
+    scope,
+    message,
+    error: error,
+    stackTrace: stackTrace,
+  );
 
   static void _log(
     AppLogLevel level,

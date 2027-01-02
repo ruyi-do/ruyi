@@ -38,10 +38,12 @@ class HostDaemonManager {
   Process? _process;
   DaemonEndpoint? _endpoint;
   final List<String> _logs = <String>[];
-  final StreamController<int> _exitController = StreamController<int>.broadcast();
+  final StreamController<int> _exitController =
+      StreamController<int>.broadcast();
   static const int _maxLogs = 250;
 
   DaemonEndpoint? get endpoint => _endpoint;
+  int? get processId => _process?.pid;
   List<String> get logs => List<String>.unmodifiable(_logs);
 
   static final RegExp _tokenArgRe = RegExp(r'--token\s+[0-9a-fA-F]+');
@@ -107,7 +109,9 @@ class HostDaemonManager {
     String? workspaceRoot,
   }) {
     final environment = env ?? Platform.environment;
-    final execDir = p.dirname(p.normalize(executablePath ?? Platform.resolvedExecutable));
+    final execDir = p.dirname(
+      p.normalize(executablePath ?? Platform.resolvedExecutable),
+    );
     final cwd = p.normalize(workingDirectory ?? Directory.current.path);
 
     String? findBin(String envKey, String name) {
@@ -121,7 +125,9 @@ class HostDaemonManager {
       ];
 
       final starts = <String>[
-        if (workspaceRoot != null && workspaceRoot.isNotEmpty && workspaceRoot != '/')
+        if (workspaceRoot != null &&
+            workspaceRoot.isNotEmpty &&
+            workspaceRoot != '/')
           p.normalize(workspaceRoot),
         cwd,
         execDir,
@@ -200,6 +206,7 @@ class HostDaemonManager {
     String? dbPath,
     String? blobRoot,
     String? snapRoot,
+    Map<String, String>? environment,
   }) async {
     await stop();
     final resolved = resolveBinaries(workspaceRoot: workspaceRoot);
@@ -226,35 +233,42 @@ class HostDaemonManager {
         '--workspace',
         workspaceRoot,
       ],
-      if (kernelBin != null && kernelBin.isNotEmpty) ...[
-        '--kernel',
-        kernelBin,
-      ],
+      if (kernelBin != null && kernelBin.isNotEmpty) ...['--kernel', kernelBin],
     ];
 
-    _appendLog('[desktop] starting $hostBin ${args.where((a) => a != token).join(' ')}');
-    final proc = await Process.start(hostBin, args);
+    _appendLog(
+      '[desktop] starting $hostBin ${args.where((a) => a != token).join(' ')}',
+    );
+    final proc = await Process.start(hostBin, args, environment: environment);
     _process = proc;
 
     final addrCompleter = Completer<String>();
     final listenPattern = RegExp(r'listening at (http://127\.0\.0\.1:\d+)');
 
-    proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+    proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((
+      line,
+    ) {
       _appendLog('[host] $line');
       final m = listenPattern.firstMatch(line);
       if (m != null && !addrCompleter.isCompleted) {
         addrCompleter.complete(m.group(1)!);
       }
     });
-    proc.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+    proc.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((
+      line,
+    ) {
       _appendLog('[host:err] $line');
     });
     unawaited(
       proc.exitCode.then((code) {
         _appendLog('[desktop] ruyi-host exited with code $code');
         if (!addrCompleter.isCompleted) {
-          final tail = _logs.length > 3 ? _logs.sublist(_logs.length - 3) : _logs;
-          final detail = tail.isEmpty ? '' : '\n${tail.map(redactLogLine).join('\n')}';
+          final tail = _logs.length > 3
+              ? _logs.sublist(_logs.length - 3)
+              : _logs;
+          final detail = tail.isEmpty
+              ? ''
+              : '\n${tail.map(redactLogLine).join('\n')}';
           if (Platform.isMacOS && code == 137) {
             addrCompleter.completeError(
               StateError(
@@ -282,7 +296,9 @@ class HostDaemonManager {
     try {
       baseUrl = await addrCompleter.future.timeout(
         const Duration(seconds: 8),
-        onTimeout: () => throw TimeoutException('Timed out waiting for ruyi-host listen banner'),
+        onTimeout: () => throw TimeoutException(
+          'Timed out waiting for ruyi-host listen banner',
+        ),
       );
       final probe = RuyiApiClient(baseUrl: baseUrl, clientToken: token);
       try {

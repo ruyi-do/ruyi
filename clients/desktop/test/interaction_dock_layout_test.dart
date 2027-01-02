@@ -72,6 +72,50 @@ void main() {
     expect(timelineSize.height, greaterThan(740));
   });
 
+  testWidgets('exit_plan approval card renders plan summary and allow-once only',
+      (tester) async {
+    const approval = ApprovalEntity(
+      approvalId: 'apr_plan_exit',
+      toolName: 'exit_plan',
+      action: 'plan.exit',
+      resource: 'plan',
+      reason: 'Ship the scoped fix',
+      createdAt: 0,
+    );
+    final bloc = _StubWorkbenchBloc(
+      const WorkbenchState(
+        session: SessionViewState(pendingApprovals: [approval]),
+      ),
+    );
+    addTearDown(bloc.close);
+
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        theme: buildRuyiLightTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WorkbenchBloc>.value(
+          value: bloc,
+          child: const Scaffold(body: InteractionDock()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Approve plan and start building'), findsOneWidget);
+    expect(find.textContaining('Ship the scoped fix'), findsOneWidget);
+    expect(find.text('plan'), findsNothing);
+    expect(find.text('Allow Once'), findsOneWidget);
+    expect(find.text('Allow Always'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('approval card shows shortcut keycaps and copies resource',
       (tester) async {
     String? copiedText;

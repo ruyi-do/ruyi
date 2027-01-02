@@ -147,7 +147,10 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          MouseRegion(
+          Semantics(
+            button: true,
+            expanded: !widget.collapsed,
+            child: MouseRegion(
             onEnter: (_) => setState(() => _hovered = true),
             onExit: (_) => setState(() => _hovered = false),
             child: Tooltip(
@@ -243,7 +246,7 @@ class _WorkspaceGroupState extends State<_WorkspaceGroup> {
                 ),
               ),
             ),
-          ),
+          )),
           if (!widget.collapsed) ...[
             if (widget.sessions.isEmpty)
               Padding(
@@ -356,7 +359,10 @@ class _SessionRowState extends State<_SessionRow> {
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: Material(
+        child: Semantics(
+          button: true,
+          selected: widget.active,
+          child: Material(
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(RuyiRadius.md),
           child: InkWell(
@@ -628,7 +634,7 @@ class _SessionRowState extends State<_SessionRow> {
               ),
             ),
           ),
-        ),
+        )),
       ),
     );
   }

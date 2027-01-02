@@ -1,17 +1,42 @@
+import 'dart:io';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold, Text;
+import 'package:flutter/widgets.dart' show Builder, Locale, SizedBox;
+import 'package:ruyi_desktop/app/app.dart';
+import 'package:ruyi_desktop/app/di/injection.dart';
+import 'package:ruyi_desktop/core/host/daemon_manager.dart';
+import 'package:ruyi_desktop/core/network/ruyi_api_client_manager.dart';
 import 'package:ruyi_desktop/core/theme/ruyi_theme.dart';
+import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_bloc.dart';
+import 'package:ruyi_desktop/features/host_connection/presentation/bloc/host_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_bloc.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_event.dart';
+import 'package:ruyi_desktop/features/workbench/presentation/pages/workbench_page.dart';
 import 'package:ruyi_desktop/l10n/app_localizations.dart';
 
-/// Baseline desktop integration smoke suite.
-///
-/// Run on macOS with:
-///   cd clients/desktop && flutter test integration_test/app_smoke_test.dart -d macos
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 30),
+  String? reason,
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 200));
+    if (condition()) return;
+  }
+  fail(reason ?? 'Timed out after ${timeout.inSeconds}s');
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('AppLocalizations resolves en and zh locales cleanly', (tester) async {
+  testWidgets('AppLocalizations resolves en and zh locales cleanly', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: buildRuyiLightTheme(),
@@ -20,9 +45,7 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Builder(
-          builder: (context) => Scaffold(
-            body: Text(context.l10n.appTitle),
-          ),
+          builder: (context) => Scaffold(body: Text(context.l10n.appTitle)),
         ),
       ),
     );
@@ -36,13 +59,143 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Builder(
-          builder: (context) => Scaffold(
-            body: Text(context.l10n.menuFile),
-          ),
+          builder: (context) => Scaffold(body: Text(context.l10n.menuFile)),
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(find.text('文件'), findsOneWidget);
   });
+
+  testWidgets(
+    'workbench connects to embedded ruyi-host, creates a dry-run session with real kernel, opens Teams, and leaves no orphan processes',
+    (tester) async {
+      final tmpRoot = await Directory.systemTemp.createTemp(
+        'ruyi_desktop_e2e_',
+      );
+      final homeDir = Directory('${tmpRoot.path}/home')
+        ..createSync(recursive: true);
+      final wsDir = Directory('${tmpRoot.path}/workspace')
+        ..createSync(recursive: true);
+      File('${wsDir.path}/README.md').writeAsStringSync('# E2E workspace\n');
+
+      final daemon = HostDaemonManager();
+      addTearDown(() async {
+        await daemon.stop();
+        try {
+          await tmpRoot.delete(recursive: true);
+        } on FileSystemException {
+          // Best-effort temp cleanup.
+        }
+      });
+
+      final endpoint = await daemon.startManaged(
+        workspaceRoot: wsDir.path,
+        dbPath: '${homeDir.path}/sessions.db',
+        blobRoot: '${homeDir.path}/blobs',
+        snapRoot: '${homeDir.path}/snapshots',
+        environment: <String, String>{
+          ...Platform.environment,
+          'RUYI_HOME': homeDir.path,
+        },
+      );
+      final hostPid = daemon.processId;
+      expect(hostPid, isNotNull);
+
+      await configureDependencies(
+        authFilePath: '${homeDir.path}/auth.json',
+        settingsFilePath: '${homeDir.path}/desktop_settings.json',
+        initialWorkspaceRoot: wsDir.path,
+      );
+
+      await tester.pumpWidget(const RuyiDesktopApp(autoConnect: false));
+      await _pumpUntil(
+        tester,
+        () => find.byType(WorkbenchPage).evaluate().isNotEmpty,
+      );
+      final context = tester.element(find.byType(WorkbenchPage));
+      context.read<HostBloc>().add(
+        HostAttachExternalRequested(
+          baseUrl: endpoint.baseUrl,
+          token: endpoint.token,
+        ),
+      );
+
+      await _pumpUntil(
+        tester,
+        () => context.read<HostBloc>().state.isConnected,
+        reason: 'Workbench did not attach to spawned ruyi-host',
+      );
+      final health = await sl<RuyiApiClientManager>().requireClient().health();
+      expect(health['kernelAvailable'], isTrue);
+
+      // Create a dry-run session via the real WorkbenchBloc -> host -> kernel path.
+      context.read<WorkbenchBloc>().add(
+        WorkbenchCreateSessionRequested(
+          workspaceRoot: wsDir.path,
+          mode: 'dry-run',
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () => context.read<WorkbenchBloc>().state.activeSessionId != null,
+        reason: 'Session creation via WorkbenchBloc timed out',
+      );
+      final sessionId = context.read<WorkbenchBloc>().state.activeSessionId!;
+      expect(sessionId, isNotEmpty);
+      expect(File('${homeDir.path}/sessions.db').existsSync(), isTrue);
+
+      // Teams UI is wired against the real host REST API.
+      final teamsRailButton = find.byTooltip('Teams');
+      expect(teamsRailButton, findsWidgets);
+      await tester.tap(teamsRailButton.first);
+      await _pumpUntil(
+        tester,
+        () => find.text('No teams yet').evaluate().isNotEmpty,
+        reason: 'Teams view did not load empty state from real /teams endpoint',
+      );
+      expect(tester.takeException(), isNull);
+
+      // Capture kernel child processes of ruyi-host so we can verify teardown.
+      final childResult = await Process.run('pgrep', [
+        '-P',
+        hostPid.toString(),
+      ]);
+      final childPids = (childResult.stdout as String)
+          .split(RegExp(r'\s+'))
+          .where((s) => s.isNotEmpty)
+          .map(int.tryParse)
+          .whereType<int>()
+          .toList();
+
+      // Close UI, close bloc workbench streams, then stop managed daemon.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await daemon.stop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(daemon.endpoint, isNull);
+      expect(daemon.processId, isNull);
+
+      await _pumpUntil(
+        tester,
+        () => childPids.every(
+          (pid) => Process.runSync('kill', ['-0', '$pid']).exitCode != 0,
+        ),
+        timeout: const Duration(seconds: 8),
+        reason:
+            'Orphan kernel processes survived host shutdown: ${childPids.join(',')}',
+      );
+      expect(
+        Process.runSync('ps', [
+          '-p',
+          hostPid.toString(),
+          '-o',
+          'pid=',
+        ]).stdout.toString().trim(),
+        isEmpty,
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
 }

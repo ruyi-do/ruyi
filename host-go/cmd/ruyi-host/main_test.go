@@ -210,3 +210,12 @@ func TestLoadHostRuntimeConfigOTelDefaults(t *testing.T) {
 		t.Fatalf("negative OtelIntervalSeconds must keep default 30, got %d", cfg.OtelIntervalSeconds)
 	}
 }
+
+func TestDefaultOTelWatermarkPathUsesRuyiHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("RUYI_HOME", home)
+	want := filepath.Join(home, "otel_export_watermarks.json")
+	if got := defaultOTelWatermarkPath(); got != want {
+		t.Fatalf("defaultOTelWatermarkPath = %q, want %q", got, want)
+	}
+}

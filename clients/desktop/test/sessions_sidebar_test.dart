@@ -70,7 +70,10 @@ Future<_SidebarHarness> _pumpSidebar(
   return harness;
 }
 
-SessionEntity _recentSession({String id = 'ses_active', String title = 'Demo session'}) {
+SessionEntity _recentSession({
+  String id = 'ses_active',
+  String title = 'Demo session',
+}) {
   return SessionEntity(
     sessionId: id,
     workspaceRoots: const <String>['/tmp/ruyi-demo'],
@@ -81,80 +84,84 @@ SessionEntity _recentSession({String id = 'ses_active', String title = 'Demo ses
 }
 
 void main() {
-  testWidgets('new session row shows shortcut and dropdown together in Chinese',
-      (tester) async {
-    await _pumpSidebar(tester, sessions: <SessionEntity>[_recentSession()]);
-    expect(find.text('新建会话'), findsOneWidget);
-    expect(find.text('⌘N'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(SessionsSidebar),
+  testWidgets(
+    'new session row shows shortcut and dropdown together in Chinese',
+    (tester) async {
+      await _pumpSidebar(tester, sessions: <SessionEntity>[_recentSession()]);
+      expect(find.text('新建会话'), findsOneWidget);
+      expect(find.text('⌘N'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SessionsSidebar),
+          matching: find.byType(PopupMenuButton<String>),
+        ),
+        findsOneWidget,
+      );
+      final newSessionMenu = find.byKey(
+        const ValueKey('new_session_menu_button'),
+      );
+      expect(newSessionMenu, findsOneWidget);
+      expect(tester.getSize(newSessionMenu), const Size(28, 28));
+      expect(find.text('⌘O'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'active session row shows timestamp, swaps to menu on hover, and stays stable while open',
+    (tester) async {
+      await _pumpSidebar(
+        tester,
+        sessions: <SessionEntity>[_recentSession()],
+        locale: const Locale('en'),
+      );
+      expect(find.text('5m'), findsOneWidget);
+      expect(find.byTooltip('Session actions'), findsNothing);
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: const Offset(2, 2));
+      addTearDown(gesture.removePointer);
+      await gesture.moveTo(tester.getCenter(find.text('Demo session')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(find.byTooltip('Session actions'), findsOneWidget);
+      expect(find.text('5m'), findsNothing);
+
+      final menuButton = find.descendant(
+        of: find.byKey(const ValueKey('session_row_menu')),
         matching: find.byType(PopupMenuButton<String>),
-      ),
-      findsOneWidget,
-    );
-    final newSessionMenu = find.byKey(
-      const ValueKey('new_session_menu_button'),
-    );
-    expect(newSessionMenu, findsOneWidget);
-    expect(tester.getSize(newSessionMenu), const Size(28, 28));
-    expect(find.text('⌘O'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      expect(tester.getSize(menuButton).width, greaterThanOrEqualTo(28));
+      expect(tester.getSize(menuButton).height, greaterThanOrEqualTo(28));
+      await tester.tap(menuButton);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('Rename'), findsOneWidget);
 
-  testWidgets('active session row shows timestamp, swaps to menu on hover, and stays stable while open',
-      (tester) async {
-    await _pumpSidebar(
-      tester,
-      sessions: <SessionEntity>[_recentSession()],
-      locale: const Locale('en'),
-    );
-    expect(find.text('5m'), findsOneWidget);
-    expect(find.byTooltip('Session actions'), findsNothing);
+      await gesture.moveTo(const Offset(2, 2));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(find.text('Rename'), findsOneWidget);
+      expect(find.byTooltip('Session actions'), findsOneWidget);
 
-    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer(location: const Offset(2, 2));
-    addTearDown(gesture.removePointer);
-    await gesture.moveTo(tester.getCenter(find.text('Demo session')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 160));
-    expect(find.byTooltip('Session actions'), findsOneWidget);
-    expect(find.text('5m'), findsNothing);
+      await tester.tapAt(const Offset(800, 650));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('Rename'), findsNothing);
+      expect(find.text('5m'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-    final menuButton = find.descendant(
-      of: find.byKey(const ValueKey('session_row_menu')),
-      matching: find.byType(PopupMenuButton<String>),
-    );
-    expect(tester.getSize(menuButton).width, greaterThanOrEqualTo(28));
-    expect(tester.getSize(menuButton).height, greaterThanOrEqualTo(28));
-    await tester.tap(menuButton);
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(find.text('Rename'), findsOneWidget);
-
-    await gesture.moveTo(const Offset(2, 2));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 160));
-    expect(find.text('Rename'), findsOneWidget);
-    expect(find.byTooltip('Session actions'), findsOneWidget);
-
-    await tester.tapAt(const Offset(800, 650));
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(find.text('Rename'), findsNothing);
-    expect(find.text('5m'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('archive toggle has an icon and accent active state', (tester) async {
+  testWidgets('archive toggle has an icon and accent active state', (
+    tester,
+  ) async {
     await _pumpSidebar(tester, sessions: <SessionEntity>[_recentSession()]);
     final toggle = find.byKey(const ValueKey('sidebar_archived_toggle'));
     expect(toggle, findsOneWidget);
-    final toggleHit = find.byKey(
-      const ValueKey('sidebar_archived_toggle_hit'),
-    );
+    final toggleHit = find.byKey(const ValueKey('sidebar_archived_toggle_hit'));
     expect(toggleHit, findsOneWidget);
     expect(tester.getSize(toggleHit).height, greaterThanOrEqualTo(28));
     expect(find.byKey(const ValueKey('sidebar_archived_icon')), findsOneWidget);
@@ -179,31 +186,63 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('sidebar filter row uses Filter sessions copy and never shows a fake shortcut',
-      (tester) async {
-    final h = await _pumpSidebar(
-      tester,
-      sessions: <SessionEntity>[_recentSession()],
-      locale: const Locale('en'),
-    );
-    expect(find.text('Filter sessions'), findsOneWidget);
-    expect(find.text('⌘F'), findsNothing);
-    expect(
-      find.byTooltip('Filters the session list only; press ⌘K for global search'),
-      findsOneWidget,
-    );
+  testWidgets(
+    'sidebar filter row uses Filter sessions copy and never shows a fake shortcut',
+    (tester) async {
+      final h = await _pumpSidebar(
+        tester,
+        sessions: <SessionEntity>[_recentSession()],
+        locale: const Locale('en'),
+      );
+      expect(find.text('Filter sessions'), findsOneWidget);
+      expect(find.text('⌘F'), findsNothing);
+      expect(
+        find.byTooltip(
+          'Filters the session list only; press ⌘K for global search',
+        ),
+        findsOneWidget,
+      );
 
-    await tester.pumpWidget(_sidebarTree(h, locale: const Locale('zh')));
-    await tester.pump();
-    expect(find.text('筛选会话'), findsOneWidget);
-    expect(find.text('⌘F'), findsNothing);
-    expect(
-      find.byTooltip('仅筛选左侧会话列表；全局搜索用 ⌘K'),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
+      await tester.pumpWidget(_sidebarTree(h, locale: const Locale('zh')));
+      await tester.pump();
+      expect(find.text('筛选会话'), findsOneWidget);
+      expect(find.text('⌘F'), findsNothing);
+      expect(find.byTooltip('仅筛选左侧会话列表；全局搜索用 ⌘K'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+  testWidgets(
+    'session row exposes selected semantics and workspace exposes expanded',
+    (tester) async {
+      final sessions = [
+        _recentSession(id: 'ses_1', title: 'Alpha session'),
+        _recentSession(id: 'ses_2', title: 'Beta session'),
+      ];
+      final h = await _pumpSidebar(
+        tester,
+        sessions: sessions,
+        locale: const Locale('en'),
+      );
+      h.wb.add(const WorkbenchSelectSessionRequested('ses_2'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final semanticsWidgets = tester.widgetList<Semantics>(
+        find.byType(Semantics),
+      );
+      expect(
+        semanticsWidgets.any((w) => w.properties.selected == true),
+        isTrue,
+      );
+      expect(
+        semanticsWidgets.any((w) => w.properties.expanded == true),
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
 }

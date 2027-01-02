@@ -19,6 +19,7 @@ import '../../../host_connection/presentation/widgets/connect_host_dialog.dart';
 import '../../../plugins/presentation/widgets/plugins_view.dart';
 import '../../../settings/presentation/cubit/settings_cubit.dart';
 import '../../../settings/presentation/widgets/settings_dialog.dart';
+import '../../../teams/presentation/widgets/teams_view.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../bloc/workbench_bloc.dart';
@@ -69,6 +70,8 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
   double _inspectorWidth = 330;
   bool _pluginsOpen = false;
   bool _pluginsMounted = false;
+  bool _teamsOpen = false;
+  bool _teamsMounted = false;
   bool _timelineSearchOpen = false;
 
   @override
@@ -527,12 +530,24 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     setState(() {
       _pluginsMounted = true;
       _pluginsOpen = true;
+      _teamsOpen = false;
+    });
+  }
+
+  void _openTeamsView() {
+    setState(() {
+      _teamsMounted = true;
+      _teamsOpen = true;
+      _pluginsOpen = false;
     });
   }
 
   void _focusPendingInteraction() {
-    if (_pluginsOpen) {
-      setState(() => _pluginsOpen = false);
+    if (_pluginsOpen || _teamsOpen) {
+      setState(() {
+        _pluginsOpen = false;
+        _teamsOpen = false;
+      });
     }
     final wb = context.read<WorkbenchBloc>();
     final s = wb.state;
@@ -838,10 +853,13 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                 });
               }
               final showInspectorOverlay = !_pluginsOpen &&
+                  !_teamsOpen &&
                   _inspectorOverlayOpen &&
                   !panelLayout.inspectorOpen &&
                   context.select((WorkbenchBloc b) => b.state.activeSessionId != null);
-              final expandCanvasLeft = !_pluginsOpen && !panelLayout.sidebarOpen;
+              final expandCanvasLeft = !_pluginsOpen &&
+                  !_teamsOpen &&
+                  !panelLayout.sidebarOpen;
               final railLeft = expandCanvasLeft
                   ? WorkbenchPanelLayout.collapsedCanvasLeftMargin
                   : 0.0;
@@ -875,7 +893,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                     child: Stack(
                       children: [
                         IndexedStack(
-                          index: _pluginsOpen ? 1 : 0,
+                          index: _pluginsOpen ? 1 : (_teamsOpen ? 2 : 0),
                           children: [
                             Row(
                               children: [
@@ -1098,6 +1116,26 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                 ),
                               ],
                             ),
+                            Row(
+                              children: [
+                                const SizedBox(
+                                  width: WorkbenchPanelLayout.iconRailWidth,
+                                ),
+                                Expanded(
+                                  child: _teamsMounted
+                                      ? TeamsView(
+                                          key: const ValueKey(
+                                            'workbench_teams_view',
+                                          ),
+                                          active: _teamsOpen,
+                                          onClose: () => setState(
+                                            () => _teamsOpen = false,
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                         Positioned(
@@ -1108,20 +1146,28 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                           child: IconRail(
                             sidebarOpen: panelLayout.sidebarOpen,
                             pluginsActive: _pluginsOpen,
+                            teamsActive: _teamsOpen,
                             transparentBackground: expandCanvasLeft,
                             onToggleSidebar: () {
-                              if (_pluginsOpen) {
-                                setState(() => _pluginsOpen = false);
+                              if (_pluginsOpen || _teamsOpen) {
+                                setState(() {
+                                  _pluginsOpen = false;
+                                  _teamsOpen = false;
+                                });
                               } else {
                                 _toggleSidebar(currentLayout: panelLayout);
                               }
                             },
                             onSelectInspectorTab: (tab) {
-                              setState(() => _pluginsOpen = false);
+                              setState(() {
+                                _pluginsOpen = false;
+                                _teamsOpen = false;
+                              });
                               _openInspectorTab(tab);
                             },
                             onFocusPending: _focusPendingInteraction,
                             onOpenPlugins: _openPluginsView,
+                            onOpenTeams: _openTeamsView,
                             onOpenSettings: _openSettingsDialog,
                           ),
                         ),
@@ -1176,7 +1222,6 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     );
   }
 }
-
 
 
 

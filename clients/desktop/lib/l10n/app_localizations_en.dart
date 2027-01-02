@@ -3134,4 +3134,211 @@ class AppLocalizationsEn extends AppLocalizations {
   ) {
     return 'first request $input · uncached $uncached · $hit% hit';
   }
+
+  @override
+  String get subagentCreateTitle => 'New subagent';
+
+  @override
+  String get subagentEditTitle => 'Edit subagent';
+
+  @override
+  String get subagentDeleteTitle => 'Delete subagent?';
+
+  @override
+  String subagentDeleteConfirm(String name) {
+    return 'This removes user subagent $name from ~/.ruyi/subagents. Workspace files are not affected.';
+  }
+
+  @override
+  String get subagentSaved => 'Subagent saved';
+
+  @override
+  String get subagentDeleted => 'Subagent deleted';
+
+  @override
+  String get subagentWorkspaceReadOnly => 'Workspace manifest (read-only)';
+
+  @override
+  String get subagentManageHint =>
+      'User manifests in ~/.ruyi/subagents can be created, edited and deleted here. Workspace .ruyi/subagents entries are read-only.';
+
+  @override
+  String get subagentSystemPromptLabel => 'System prompt';
+
+  @override
+  String get subagentSystemPromptRequired => 'System prompt must not be empty';
+
+  @override
+  String get subagentAllowedTools => 'Allowed tools';
+
+  @override
+  String get subagentReadonlyLabel =>
+      'Read-only (only read, lsp, question tools)';
+
+  @override
+  String get subagentMaxStepsLabel => 'maxSteps (0–64)';
+
+  @override
+  String get subagentMaxStepsHardHint => '0 = default steps; hard max 64';
+
+  @override
+  String get subagentMaxStepsInvalid =>
+      'maxSteps must be an integer between 0 and 64';
+
+  @override
+  String get subagentReadonlyToolsError =>
+      'Read-only subagents can only allow read, lsp, and question tools';
+
+  @override
+  String get teamsTitle => 'Teams';
+
+  @override
+  String get teamsNewTeam => 'New Team';
+
+  @override
+  String get teamsEmptyTitle => 'No teams yet';
+
+  @override
+  String get teamsEmptyHint =>
+      'Create a team to coordinate sessions, tasks, and messages.';
+
+  @override
+  String get teamsSelectHint =>
+      'Select a team to view tasks, messages, and members.';
+
+  @override
+  String get teamsLoadFailed => 'Failed to load teams';
+
+  @override
+  String get teamsDetailLoadFailed => 'Failed to load team details';
+
+  @override
+  String teamsActionFailed(String error) {
+    return 'Team action failed: $error';
+  }
+
+  @override
+  String get teamsToggleAutoRefresh => 'Toggle automatic refresh';
+
+  @override
+  String get teamsTabTasks => 'Tasks';
+
+  @override
+  String get teamsTabMessages => 'Messages';
+
+  @override
+  String get teamsTabMembers => 'Members';
+
+  @override
+  String get teamsFilterAll => 'All';
+
+  @override
+  String get teamsStatusOpen => 'Open';
+
+  @override
+  String get teamsStatusClaimed => 'Claimed';
+
+  @override
+  String get teamsStatusCompleted => 'Completed';
+
+  @override
+  String get teamsStatusFailed => 'Failed';
+
+  @override
+  String get teamsNewTask => 'New Task';
+
+  @override
+  String get teamsTaskTitleLabel => 'Task title';
+
+  @override
+  String get teamsDescriptionLabel => 'Description (optional)';
+
+  @override
+  String get teamsTaskTitleRequired => 'Title must not be empty';
+
+  @override
+  String get teamsCreatorLabel => 'Creator session';
+
+  @override
+  String get teamsEmptyTasks => 'No tasks match this filter';
+
+  @override
+  String get teamsClaimAction => 'Claim';
+
+  @override
+  String get teamsClaimSessionLabel => 'Claim with session';
+
+  @override
+  String get teamsCompleteAction => 'Complete';
+
+  @override
+  String get teamsFailAction => 'Mark Failed';
+
+  @override
+  String get teamsSummaryLabel => 'Summary (optional)';
+
+  @override
+  String get teamsFailReasonLabel => 'Failure reason (optional)';
+
+  @override
+  String teamsOwnerLabel(String sessionId) {
+    return 'Owner: $sessionId';
+  }
+
+  @override
+  String get teamsBroadcast => 'Broadcast';
+
+  @override
+  String get teamsMessageHint => 'Write a message…';
+
+  @override
+  String get teamsSendAction => 'Send';
+
+  @override
+  String get teamsEmptyMessages => 'No messages yet';
+
+  @override
+  String get teamsFromLabel => 'From';
+
+  @override
+  String get teamsToLabel => 'To';
+
+  @override
+  String get teamsAddMember => 'Add Member';
+
+  @override
+  String get teamsSessionIdLabel => 'Session ID';
+
+  @override
+  String get teamsRoleLabel => 'Role';
+
+  @override
+  String get teamsSessionIdRequired => 'Session ID must not be empty';
+
+  @override
+  String get teamsMemberAlreadyExists =>
+      'This session is already a team member';
+
+  @override
+  String get teamsEmptyMembers => 'No members yet';
+
+  @override
+  String teamsMemberCount(int count) {
+    return '$count members';
+  }
+
+  @override
+  String get teamsTeamNameLabel => 'Team name';
+
+  @override
+  String get teamsTeamNameRequired => 'Team name must not be empty';
+
+  @override
+  String get teamsOwnerSessionLabel => 'Owner session';
+
+  @override
+  String get planExitApprovalTitle => 'Approve plan and start building';
+
+  @override
+  String get planApprovedNotice => 'Plan approved · switched to build';
 }

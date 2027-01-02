@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ruyi.local/host/eventstore"
+	"ruyi.local/host/teams"
 )
 
 type cachedSessionSummary struct {
@@ -191,6 +192,9 @@ func (s *Server) listSessionSummaries() []SessionSummary {
 	}
 	out := make([]SessionSummary, 0, len(sessions))
 	for _, ses := range sessions {
+		if strings.HasPrefix(ses.SessionID, teams.TeamSessionPrefix) {
+			continue
+		}
 		out = append(out, s.computeSessionSummary(ses.SessionID, ses.UpdatedAt))
 	}
 	return out
@@ -286,6 +290,9 @@ func (s *Server) handleSessionsSummaryStream(w http.ResponseWriter, r *http.Requ
 			debounceActive = false
 			for sid := range dirty {
 				delete(dirty, sid)
+				if strings.HasPrefix(sid, teams.TeamSessionPrefix) {
+					continue
+				}
 				if !sendSummary("session.summary", s.computeSessionSummary(sid, 0)) {
 					return
 				}

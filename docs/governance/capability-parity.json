@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2027-01-01",
+  "updated": "2027-01-02",
   "target": 0.9,
   "statusValues": {
     "implemented": 1,
@@ -96,7 +96,7 @@
       "name": "Plan 模式、计划审批与只读调研",
       "weight": 2,
       "status": "implemented",
-      "evidence": "kernel plan 工具 + plan/updated 事件（desktop Plan 卡展示步骤状态、explanation 与批准按钮）；plan preset 只读调研；live_kernel_plan_test.go；批准后先写 policy/set=build 再自动续跑"
+      "evidence": "kernel plan 工具 + plan/updated 事件 + 独立 exit_plan 内核工具（planning_tools.blood：permission.ask 原生审批，批准时宿主 RespondApproval 原子写 policy/set 切 build，内核 policy.get 刷新后在同一回合续跑；非 plan 返回 NOT_IN_PLAN_MODE，拒绝返回 PLAN_APPROVAL_REJECTED 留 plan 改计划）+ 回合结束后宿主 plan.approve control（typed source.kind=plan-approve 内部输入，桌面渲染系统提示）；桌面 Dock 专属审批卡与 Plan 卡互斥保护；live_kernel_exit_plan_test.go + brokers_exit_plan_test.go + plan_approve_control_test.go"
     },
     {
       "id": "loop.todo",
@@ -144,7 +144,7 @@
       "name": "多代理团队、跨会话消息与任务协调",
       "weight": 2,
       "status": "implemented",
-      "evidence": "host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API；teams_test.go + httpapi/teams_test.go（注：当前仅宿主 REST API 实现，桌面端 UI 暂未接线）"
+      "evidence": "host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API（team_* 内部流已从会话列表/摘要隔离）；桌面左侧 IconRail Teams 面板（clients/desktop/lib/features/teams/，支持团队/成员/消息/任务板与轮询，teams_view_test.dart 7 例覆盖）+ teams_test.go + httpapi/teams_test.go"
     },
     {
       "id": "jobs.notice",
@@ -384,7 +384,7 @@
       "name": "原生 Anthropic Messages API",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名；自定义 gateway 保存时按 /v1/models 自动发现模型"
+      "evidence": "host-go/adapter/anthropic.go /v1/messages streaming（经本机 Magpie 网关 /v1/messages 真实会话冒烟通过，官方直连待密钥冒烟）; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名；自定义 gateway 保存时按 /v1/models 自动发现模型"
     },
     {
       "id": "model.responses",
@@ -392,7 +392,7 @@
       "name": "原生 OpenAI Responses API",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/adapter/responses.go /responses streaming; custom provider protocol=responses; ehabi/protocol_llm_test.go"
+      "evidence": "host-go/adapter/responses.go /responses streaming（经本机 Magpie 网关 /v1/responses 真实会话冒烟通过，官方直连待密钥冒烟）; custom provider protocol=responses; ehabi/protocol_llm_test.go"
     },
     {
       "id": "model.gemini",
@@ -656,7 +656,7 @@
       "name": "实时 OTel/追踪持续上报",
       "weight": 1,
       "status": "implemented",
-      "evidence": "host-go/httpapi/otel_export.go StartOTelExporter/ExportPendingOTel；ruyi.json otelEndpoint/otelIntervalSeconds/otelHeaders；按完成回合重发完整 OTLP trace；docs/user/features/otel-export.zh.md"
+      "evidence": "host-go/httpapi/otel_export.go StartOTelExporter/ExportPendingOTel；ruyi.json otelEndpoint/otelIntervalSeconds/otelHeaders；按完成回合重发完整 OTLP trace；水位持久化至 RUYI_HOME/otel_export_watermarks.json（0600，已修复 cmd/ruyi-host 漏传 OTelWatermarkPath 并附单测）；已在真实官方 OpenTelemetry Collector（Docker）完成接收、重启去重与新回合增量导出冒烟（docs/gates/real-smoke-magpie-mcp-otel.md）；docs/user/features/otel-export.zh.md"
     },
     {
       "id": "eval.gate",

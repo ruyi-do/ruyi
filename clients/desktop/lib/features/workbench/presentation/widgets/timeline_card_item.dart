@@ -480,6 +480,8 @@ class _CardItemState extends State<_CardItem> {
             ? context.l10n.tlCardItemContextCompacted((strategy).toString())
             : context.l10n.tlCardItemContextCompacted2;
         label = details.isEmpty ? base : '$base · $details';
+      } else if (card.title == 'plan-approved') {
+        label = context.l10n.planApprovedNotice;
       } else if (rawLabel == 'completed') {
         label = context.l10n.tlCardItemCompleted;
       } else if (rawLabel == 'interrupted' || rawLabel == 'cancelled') {

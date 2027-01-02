@@ -234,7 +234,14 @@ class RuyiApiClient {
       onListen: start,
       onCancel: () async {
         cancelled = true;
-        await lineSub?.cancel();
+        final sub = lineSub;
+        lineSub = null;
+        try {
+          await sub?.cancel();
+        } on Object {
+          // Socket teardown (e.g. HttpClient.close(force: true)) can surface
+          // an HttpException from the cancelled frame subscription.
+        }
         activeReq?.abort();
       },
     );
@@ -295,7 +302,14 @@ class RuyiApiClient {
       onListen: start,
       onCancel: () async {
         cancelled = true;
-        await lineSub?.cancel();
+        final sub = lineSub;
+        lineSub = null;
+        try {
+          await sub?.cancel();
+        } on Object {
+          // Socket teardown (e.g. HttpClient.close(force: true)) can surface
+          // an HttpException from the cancelled frame subscription.
+        }
         activeReq?.abort();
       },
     );

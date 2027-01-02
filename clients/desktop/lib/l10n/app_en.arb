@@ -1792,5 +1792,97 @@
         "type": "String"
       }
     }
-  }
+  },
+  "subagentCreateTitle": "New subagent",
+  "subagentEditTitle": "Edit subagent",
+  "subagentDeleteTitle": "Delete subagent?",
+  "subagentDeleteConfirm": "This removes user subagent {name} from ~/.ruyi/subagents. Workspace files are not affected.",
+  "@subagentDeleteConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "subagentSaved": "Subagent saved",
+  "subagentDeleted": "Subagent deleted",
+  "subagentWorkspaceReadOnly": "Workspace manifest (read-only)",
+  "subagentManageHint": "User manifests in ~/.ruyi/subagents can be created, edited and deleted here. Workspace .ruyi/subagents entries are read-only.",
+  "subagentSystemPromptLabel": "System prompt",
+  "subagentSystemPromptRequired": "System prompt must not be empty",
+  "subagentAllowedTools": "Allowed tools",
+  "subagentReadonlyLabel": "Read-only (only read, lsp, question tools)",
+  "subagentMaxStepsLabel": "maxSteps (0–64)",
+  "subagentMaxStepsHardHint": "0 = default steps; hard max 64",
+  "subagentMaxStepsInvalid": "maxSteps must be an integer between 0 and 64",
+  "subagentReadonlyToolsError": "Read-only subagents can only allow read, lsp, and question tools",
+  "teamsTitle": "Teams",
+  "teamsNewTeam": "New Team",
+  "teamsEmptyTitle": "No teams yet",
+  "teamsEmptyHint": "Create a team to coordinate sessions, tasks, and messages.",
+  "teamsSelectHint": "Select a team to view tasks, messages, and members.",
+  "teamsLoadFailed": "Failed to load teams",
+  "teamsDetailLoadFailed": "Failed to load team details",
+  "teamsActionFailed": "Team action failed: {error}",
+  "@teamsActionFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "teamsToggleAutoRefresh": "Toggle automatic refresh",
+  "teamsTabTasks": "Tasks",
+  "teamsTabMessages": "Messages",
+  "teamsTabMembers": "Members",
+  "teamsFilterAll": "All",
+  "teamsStatusOpen": "Open",
+  "teamsStatusClaimed": "Claimed",
+  "teamsStatusCompleted": "Completed",
+  "teamsStatusFailed": "Failed",
+  "teamsNewTask": "New Task",
+  "teamsTaskTitleLabel": "Task title",
+  "teamsDescriptionLabel": "Description (optional)",
+  "teamsTaskTitleRequired": "Title must not be empty",
+  "teamsCreatorLabel": "Creator session",
+  "teamsEmptyTasks": "No tasks match this filter",
+  "teamsClaimAction": "Claim",
+  "teamsClaimSessionLabel": "Claim with session",
+  "teamsCompleteAction": "Complete",
+  "teamsFailAction": "Mark Failed",
+  "teamsSummaryLabel": "Summary (optional)",
+  "teamsFailReasonLabel": "Failure reason (optional)",
+  "teamsOwnerLabel": "Owner: {sessionId}",
+  "@teamsOwnerLabel": {
+    "placeholders": {
+      "sessionId": {
+        "type": "String"
+      }
+    }
+  },
+  "teamsBroadcast": "Broadcast",
+  "teamsMessageHint": "Write a message…",
+  "teamsSendAction": "Send",
+  "teamsEmptyMessages": "No messages yet",
+  "teamsFromLabel": "From",
+  "teamsToLabel": "To",
+  "teamsAddMember": "Add Member",
+  "teamsSessionIdLabel": "Session ID",
+  "teamsRoleLabel": "Role",
+  "teamsSessionIdRequired": "Session ID must not be empty",
+  "teamsMemberAlreadyExists": "This session is already a team member",
+  "teamsEmptyMembers": "No members yet",
+  "teamsMemberCount": "{count} members",
+  "@teamsMemberCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamsTeamNameLabel": "Team name",
+  "teamsTeamNameRequired": "Team name must not be empty",
+  "teamsOwnerSessionLabel": "Owner session",
+  "planExitApprovalTitle": "Approve plan and start building",
+  "planApprovedNotice": "Plan approved · switched to build"
 }

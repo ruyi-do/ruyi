@@ -10,6 +10,8 @@
 - Shadow-Git Diff 与 Revert（Stage/Commit/Cancel/Redo）
 - 后台 Jobs & PTY 输出查看、stdin 输入与 Kill
 - Provider Keys 管理（读写 `~/.ruyi/auth.json`，`0600`）、策略与 Metrics 面板
+- 团队协作面板（左侧图标栏 Teams：团队/成员、跨会话消息、共享任务板；自动隔离 `team_*` 内部流）
+- 用户级子代理清单 CRUD（设置 → 扩展：写入 `~/.ruyi/subagents` 并即时供并行子代理运行时使用，工作区清单只读）
 
 ## 开发与测试
 
@@ -23,6 +25,8 @@ flutter test
 flutter test integration_test/app_smoke_test.dart -d macos
 flutter run -d macos
 ```
+
+`app_smoke_test.dart` 是真实桌面集成冒烟：在隔离临时 `RUYI_HOME` 下拉起 `ruyi-host` 与 `ruyi_kernel`，经工作台连接宿主、创建 `dry-run` 会话、打开 Teams 面板，并断言退出后宿主与内核子进程均已退出。需先构建好 `.probe-out/ruyi-host` 与 `.probe-out/ruyi_kernel`（或用 `RUYI_HOST_BIN` / `RUYI_KERNEL_BIN` 指定路径）；`.github/workflows/macos-ci.yml` 的 `desktop-macos` 会在打包前自动运行它。
 
 ## 工程约定（由测试与 CI 守卫）
 

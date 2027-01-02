@@ -28,6 +28,12 @@ import (
 	"ruyi.local/host/snapshot"
 )
 
+// defaultOTelWatermarkPath persists the per-session OTLP export watermark under
+// the active RUYI_HOME so host restarts do not re-post unchanged traces.
+func defaultOTelWatermarkPath() string {
+	return filepath.Join(provider.RuyiHome(os.Getenv), "otel_export_watermarks.json")
+}
+
 func defaultStatePath(explicit, fallback string, rel ...string) string {
 	if explicit != "" {
 		return explicit
@@ -278,7 +284,8 @@ func main() {
 		MCP:          mcpMgr,
 		Browser:      browserController,
 		OTelHeaders:  rtCfg.OtelHeaders,
-		DefaultRoots: []string{ws},
+		DefaultRoots:      []string{ws},
+		OTelWatermarkPath: defaultOTelWatermarkPath(),
 	})
 
 	addr := fmt.Sprintf("%s:%d", *host, *port)

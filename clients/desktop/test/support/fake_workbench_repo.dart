@@ -26,8 +26,8 @@ class FakeWorkbenchRepo
   final List<SessionSearchHitEntity> sessionSearchHits;
   final Map<String, Duration> sessionSearchDelays;
   final List<EventEntity> sessionEvents;
-  final List<({String sessionId, int? beforeSeq, int limit})> sessionEventPageCalls =
-      [];
+  final List<({String sessionId, int? beforeSeq, int limit})>
+  sessionEventPageCalls = [];
   Object? sessionSearchError;
   final List<({String query, int limit})> sessionSearchCalls = [];
   final List<RuleEntity> savedRules;
@@ -40,26 +40,54 @@ class FakeWorkbenchRepo
   Duration goalClearDelay = Duration.zero;
   Object? goalClearError;
   final List<String> clearGoalCalls = [];
+  final List<String> approvePlanCalls = [];
+  Duration planApproveDelay = Duration.zero;
+  Object? planApproveError;
   final List<String> pauseGoalCalls = [];
   final List<String> resumeGoalCalls = [];
   Duration promptDelay = Duration.zero;
-  final List<({String sessionId, String? preset, String? approval, String? route, String? thinking})>
-      modeCalls = [];
-  final List<({String mode, List<String> roots, bool worktree, String? base})> createCalls = [];
-  final List<({String sessionId, String text, String delivery, List<WorkbenchAttachment> attachments})>
-      promptCalls = [];
-  final List<({String sessionId, String approvalId, String decision, RuleEntity? savedRule})>
-      approvalCalls = [];
+  final List<
+    ({
+      String sessionId,
+      String? preset,
+      String? approval,
+      String? route,
+      String? thinking,
+    })
+  >
+  modeCalls = [];
+  final List<({String mode, List<String> roots, bool worktree, String? base})>
+  createCalls = [];
+  final List<
+    ({
+      String sessionId,
+      String text,
+      String delivery,
+      List<WorkbenchAttachment> attachments,
+    })
+  >
+  promptCalls = [];
+  final List<
+    ({
+      String sessionId,
+      String approvalId,
+      String decision,
+      RuleEntity? savedRule,
+    })
+  >
+  approvalCalls = [];
   final List<({String sessionId, String ruleId})> removedRules = [];
-  final List<({String sessionId, String message, List<String>? paths})> commitCalls = [];
+  final List<({String sessionId, String message, List<String>? paths})>
+  commitCalls = [];
   int _nextSession = 0;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 
   @override
-  Future<List<SubagentRunEntity>> listSessionSubagents(String sessionId) async =>
-      const <SubagentRunEntity>[];
+  Future<List<SubagentRunEntity>> listSessionSubagents(
+    String sessionId,
+  ) async => const <SubagentRunEntity>[];
 
   @override
   Future<({String content, bool truncated, int size})> readWorkspaceFile({
@@ -84,15 +112,21 @@ class FakeWorkbenchRepo
   }
 
   @override
-  Future<({String defaultModel, List<ProviderEntity> providers})> listProviders() async =>
-      (defaultModel: 'deepseek/deepseek-chat', providers: const <ProviderEntity>[]);
+  Future<({String defaultModel, List<ProviderEntity> providers})>
+  listProviders() async => (
+    defaultModel: 'deepseek/deepseek-chat',
+    providers: const <ProviderEntity>[],
+  );
 
   @override
-  Future<({String defaultModel, List<ModelEntity> models})> listModels({String? provider}) async =>
+  Future<({String defaultModel, List<ModelEntity> models})> listModels({
+    String? provider,
+  }) async =>
       (defaultModel: 'deepseek/deepseek-chat', models: const <ModelEntity>[]);
 
   @override
-  Future<List<SessionEntity>> listSessions() async => List<SessionEntity>.from(sessions);
+  Future<List<SessionEntity>> listSessions() async =>
+      List<SessionEntity>.from(sessions);
 
   @override
   Future<List<WorktreeStatusEntity>> listWorktrees() async =>
@@ -122,25 +156,27 @@ class FakeWorkbenchRepo
     ));
     if (createError != null) throw createError!;
     final id = sessionId ?? 'ses_new_${++_nextSession}';
-    sessions.add(SessionEntity(
-      sessionId: id,
-      workspaceRoots: workspaceRoots ?? const <String>[],
-      createdAt: 3000,
-      updatedAt: 3000,
-      mode: mode,
-      title: '',
-    ));
+    sessions.add(
+      SessionEntity(
+        sessionId: id,
+        workspaceRoots: workspaceRoots ?? const <String>[],
+        createdAt: 3000,
+        updatedAt: 3000,
+        mode: mode,
+        title: '',
+      ),
+    );
     return (sessionId: id, mode: mode);
   }
 
   @override
   Future<PolicyEntity> getPolicy(String sessionId) async => PolicyEntity(
-        policyDigest: 'd',
-        preset: policyPreset,
-        approval: 'ask',
-        route: '',
-        savedRules: savedRules,
-      );
+    policyDigest: 'd',
+    preset: policyPreset,
+    approval: 'ask',
+    route: '',
+    savedRules: savedRules,
+  );
 
   @override
   Future<void> setMode(
@@ -162,6 +198,15 @@ class FakeWorkbenchRepo
     }
     if (modeError != null) throw modeError!;
     if (preset != null) policyPreset = preset;
+  }
+
+  @override
+  Future<void> approvePlan(String sessionId) async {
+    approvePlanCalls.add(sessionId);
+    if (planApproveDelay > Duration.zero) {
+      await Future<void>.delayed(planApproveDelay);
+    }
+    if (planApproveError != null) throw planApproveError!;
   }
 
   @override
@@ -216,19 +261,24 @@ class FakeWorkbenchRepo
   }
 
   @override
-  Future<List<QuestionEntity>> listQuestions(String sessionId) async => const <QuestionEntity>[];
+  Future<List<QuestionEntity>> listQuestions(String sessionId) async =>
+      const <QuestionEntity>[];
 
   @override
-  Future<List<SnapshotEntity>> listSnapshots(String sessionId) async => const <SnapshotEntity>[];
+  Future<List<SnapshotEntity>> listSnapshots(String sessionId) async =>
+      const <SnapshotEntity>[];
 
   @override
-  Future<List<RevertEntity>> listReverts(String sessionId) async => const <RevertEntity>[];
+  Future<List<RevertEntity>> listReverts(String sessionId) async =>
+      const <RevertEntity>[];
 
   @override
-  Future<List<JobEntity>> listJobs(String sessionId) async => const <JobEntity>[];
+  Future<List<JobEntity>> listJobs(String sessionId) async =>
+      const <JobEntity>[];
 
   @override
-  Future<MetricsEntity> getMetrics(String sessionId) async => const MetricsEntity(
+  Future<MetricsEntity> getMetrics(String sessionId) async =>
+      const MetricsEntity(
         turns: 0,
         steps: 0,
         eventCount: 0,
@@ -280,9 +330,11 @@ class FakeWorkbenchRepo
     int limit = 200,
     int? beforeSeq,
   }) async {
-    sessionEventPageCalls.add(
-      (sessionId: sessionId, beforeSeq: beforeSeq, limit: limit),
-    );
+    sessionEventPageCalls.add((
+      sessionId: sessionId,
+      beforeSeq: beforeSeq,
+      limit: limit,
+    ));
     final matching = beforeSeq == null
         ? List<EventEntity>.from(sessionEvents)
         : sessionEvents.where((e) => e.seq < beforeSeq).toList(growable: false);
@@ -298,7 +350,9 @@ class FakeWorkbenchRepo
       const Stream<List<SessionSummaryEntity>>.empty();
 
   @override
-  Future<Map<String, dynamic>> checkHealth() async => <String, dynamic>{'ok': true};
+  Future<Map<String, dynamic>> checkHealth() async => <String, dynamic>{
+    'ok': true,
+  };
 
   @override
   Future<List<WorkspaceFileEntity>> listWorkspaceFiles({
@@ -306,7 +360,9 @@ class FakeWorkbenchRepo
     String? query,
     int limit = 40,
   }) async {
-    if (query == null || query.trim().isEmpty) return List<WorkspaceFileEntity>.from(workspaceFiles);
+    if (query == null || query.trim().isEmpty) {
+      return List<WorkspaceFileEntity>.from(workspaceFiles);
+    }
     final q = query.toLowerCase();
     return workspaceFiles
         .where((f) => f.path.toLowerCase().contains(q))
@@ -338,10 +394,11 @@ class FakeWorkbenchRepo
     if (sessionSearchError != null) throw sessionSearchError!;
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return const SessionSearchPageEntity();
-    var matched = sessionSearchHits
-        .where((h) =>
-            h.snippet.toLowerCase().contains(q) ||
-            h.sessionTitle.toLowerCase().contains(q));
+    var matched = sessionSearchHits.where(
+      (h) =>
+          h.snippet.toLowerCase().contains(q) ||
+          h.sessionTitle.toLowerCase().contains(q),
+    );
     if (type == 'title') {
       matched = matched.where((h) => h.sessionTitle.toLowerCase().contains(q));
     }
@@ -367,8 +424,10 @@ class FakeWorkbenchRepo
   }
 
   @override
-  Future<GitStatusEntity> getWorkspaceGitStatus({String? root}) async => const GitStatusEntity();
+  Future<GitStatusEntity> getWorkspaceGitStatus({String? root}) async =>
+      const GitStatusEntity();
 
   @override
-  Future<List<SkillEntity>> listSkills({String? root}) async => const <SkillEntity>[];
+  Future<List<SkillEntity>> listSkills({String? root}) async =>
+      const <SkillEntity>[];
 }

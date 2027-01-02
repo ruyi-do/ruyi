@@ -882,6 +882,17 @@ test "plan steps validation accepts valid plans and rejects bad steps" {
     assert decode_args<PlanArgs>("{\"steps\":[{\"content\":\"x\",\"status\":\"pending\"}]}").is_some()
     assert decode_args<PlanArgs>("{\"steps\":[],\"explanation\":\"clear\"}").is_some()
     assert decode_args<PlanArgs>("{\"steps\":[\"not-an-object\"]}").is_none()
+}
+
+test "exit plan summary validation and tool schema are wired" {
+    assert exit_plan_summary_valid(.None)
+    assert exit_plan_summary_valid(.Some("build the feature".clone()))
+    assert exit_plan_summary_valid(.Some(std.text.repeat("a", 4000).clone()))
+    assert !exit_plan_summary_valid(.Some(std.text.repeat("a", 4001).clone()))
+    assert decode_args<ExitPlanArgs>("{}").is_some()
+    assert decode_args<ExitPlanArgs>("{\"summary\":\"ship it\"}").is_some()
+    assert exit_plan_tool_json().contains("\"name\":\"exit_plan\"")
+    assert tool_definitions_json(false, false, false, Vec.new<McpToolJson>()).contains("\"name\":\"exit_plan\"")
     assert decode_args<PlanArgs>("{\"explanation\":\"no steps\"}").is_none()
     assert decode_args<PlanArgs>("{}").is_none()
 }

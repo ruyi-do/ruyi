@@ -200,8 +200,10 @@ class EventProjectorIndex {
 
   void _adjustDeniedApproval(int? turnIndex, int delta) {
     if (turnIndex == null) {
-      deniedApprovalsNullTurn =
-          (deniedApprovalsNullTurn + delta).clamp(0, 1 << 30);
+      deniedApprovalsNullTurn = (deniedApprovalsNullTurn + delta).clamp(
+        0,
+        1 << 30,
+      );
     } else {
       final next = (deniedApprovalsByTurn[turnIndex] ?? 0) + delta;
       if (next <= 0) {
@@ -338,18 +340,20 @@ class EventProjector {
         return;
       }
       subagentAuditIndex[cardKey] = merged.length;
-      appendCard(TimelineCard(
-        seq: seq,
-        endSeq: seq,
-        turnIndex: turnIdx,
-        kind: TimelineCardKind.audit,
-        title: 'subagent',
-        body: line,
-        subagentTrace: line,
-        toolName: 'subagent',
-        toolStatus: auditStatus,
-        meta: 'subagent:$cardKey',
-      ));
+      appendCard(
+        TimelineCard(
+          seq: seq,
+          endSeq: seq,
+          turnIndex: turnIdx,
+          kind: TimelineCardKind.audit,
+          title: 'subagent',
+          body: line,
+          subagentTrace: line,
+          toolName: 'subagent',
+          toolStatus: auditStatus,
+          meta: 'subagent:$cardKey',
+        ),
+      );
     }
 
     String? findLastUserPrompt() => idxState.lastUserPrompt;
@@ -375,14 +379,16 @@ class EventProjector {
               endSeq: ev.seq,
             ),
           );
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: nextTurn,
-            kind: TimelineCardKind.system,
-            title: 'turn/start',
-            body: 'Turn $nextTurn started',
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: nextTurn,
+              kind: TimelineCardKind.system,
+              title: 'turn/start',
+              body: 'Turn $nextTurn started',
+            ),
+          );
         case 'turn/end':
         case 'turn/abort':
         case 'turn/aborted':
@@ -392,10 +398,12 @@ class EventProjector {
           nextTurnRunning = false;
           refreshAux = true;
           final endedTurn = (data['turn'] as num?)?.toInt() ?? nextTurn;
-          final isAbort = ev.type != 'turn/end' ||
+          final isAbort =
+              ev.type != 'turn/end' ||
               (data['reason'] as String?) == 'interrupted' ||
               (data['reason'] as String?) == 'cancelled';
-          final reason = (data['reason'] as String?) ??
+          final reason =
+              (data['reason'] as String?) ??
               (isAbort ? 'interrupted' : 'completed');
           // Tools that never produced a result must never be reported as ok.
           if (runningToolIndices.isNotEmpty) {
@@ -403,7 +411,8 @@ class EventProjector {
               final prev = merged[i];
               merged[i] = prev.copyWith(
                 toolStatus: 'interrupted',
-                toolOutput: prev.toolOutput ??
+                toolOutput:
+                    prev.toolOutput ??
                     'Tool call interrupted before a result was received.',
               );
             }
@@ -429,40 +438,45 @@ class EventProjector {
           final deniedApprovals = idxState.deniedApprovalsForTurn(endedTurn);
           if (deniedApprovals > 0 &&
               (nextApproval == 'never' || deniedApprovals >= 2)) {
-            appendCard(TimelineCard(
-              seq: ev.seq,
-              endSeq: ev.seq,
-              turnIndex: endedTurn,
-              kind: TimelineCardKind.error,
-              title: 'approval_blocked',
-              body:
-                  'approval_blocked:${nextApproval.isEmpty ? 'ask' : nextApproval}:$deniedApprovals',
-              errorCode: 'APPROVAL_BLOCKED',
-              rawPrompt: findLastUserPrompt(),
-            ));
+            appendCard(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: endedTurn,
+                kind: TimelineCardKind.error,
+                title: 'approval_blocked',
+                body:
+                    'approval_blocked:${nextApproval.isEmpty ? 'ask' : nextApproval}:$deniedApprovals',
+                errorCode: 'APPROVAL_BLOCKED',
+                rawPrompt: findLastUserPrompt(),
+              ),
+            );
           }
           if (reason == 'verify_failed') {
-            appendCard(TimelineCard(
+            appendCard(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: endedTurn,
+                kind: TimelineCardKind.error,
+                title: 'verify_failed',
+                body: 'Verification failed after retry budget was exhausted; this turn was not marked completed.',
+                errorCode: 'VERIFY_FAILED',
+                rawPrompt: findLastUserPrompt(),
+              ),
+            );
+          }
+          appendCard(
+            TimelineCard(
               seq: ev.seq,
               endSeq: ev.seq,
               turnIndex: endedTurn,
-              kind: TimelineCardKind.error,
-              title: 'verify_failed',
-              body:
-                  'Verification failed after retry budget was exhausted; this turn was not marked completed.',
-              errorCode: 'VERIFY_FAILED',
-              rawPrompt: findLastUserPrompt(),
-            ));
-          }
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: endedTurn,
-            kind: TimelineCardKind.system,
-            title: ev.type == 'turn/end' ? 'turn/end' : ev.type,
-            body: reason,
-            meta: nextPreSnapId != null ? 'snap:$nextPreSnapId' : null,
-          ));
+              kind: TimelineCardKind.system,
+              title: ev.type == 'turn/end' ? 'turn/end' : ev.type,
+              body: reason,
+              meta: nextPreSnapId != null ? 'snap:$nextPreSnapId' : null,
+            ),
+          );
         case 'step/start':
           nextStep = (data['step'] as num?)?.toInt() ?? nextStep;
           if (data['turn'] is num) {
@@ -478,8 +492,8 @@ class EventProjector {
           final configMap = headerMap?['config'] is Map
               ? Map<String, dynamic>.from(headerMap!['config'] as Map)
               : null;
-          final headerModel = (data['model'] as String?) ??
-              (configMap?['model'] as String?);
+          final headerModel =
+              (data['model'] as String?) ?? (configMap?['model'] as String?);
           final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           final prevT = trustFor(turnIdx);
           final resolvedSeriesReason =
@@ -499,37 +513,38 @@ class EventProjector {
             ),
           );
           if (startsSeries) {
-            final seriesId = (data['seriesId'] as String?) ??
+            final seriesId =
+                (data['seriesId'] as String?) ??
                 (headerMap?['headerId'] as String?) ??
                 '';
             final label = seriesId.isNotEmpty && data['seriesId'] != null
                 ? 'cache series $seriesId ($resolvedSeriesReason)'
                 : 'cache series reset ($resolvedSeriesReason)';
-            appendCard(TimelineCard(
-              seq: ev.seq,
-              endSeq: ev.seq,
-              turnIndex: turnIdx,
-              kind: TimelineCardKind.audit,
-              title: 'request/header',
-              body: label,
-              model: headerModel,
-              seriesReason: resolvedSeriesReason,
-            ));
+            appendCard(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: turnIdx,
+                kind: TimelineCardKind.audit,
+                title: 'request/header',
+                body: label,
+                model: headerModel,
+                seriesReason: resolvedSeriesReason,
+              ),
+            );
           }
         case 'user/message':
           final display = data['displayText'];
           final textVal = data['text'];
           final contentText = _extractContentText(data['content']);
           final nestedMsg = data['message'] is Map
-              ? _extractContentText(
-                  (data['message'] as Map)['content'],
-                )
+              ? _extractContentText((data['message'] as Map)['content'])
               : '';
           final body = display is String
               ? display
               : (textVal is String
-                  ? textVal
-                  : (contentText.isNotEmpty ? contentText : nestedMsg));
+                    ? textVal
+                    : (contentText.isNotEmpty ? contentText : nestedMsg));
           final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           final imgs = data['imagePaths'] is List
               ? (data['imagePaths'] as List).map((e) => '$e').toList()
@@ -539,26 +554,41 @@ class EventProjector {
           final source = data['source'];
           final sourceKind = source is Map ? source['kind'] : null;
           if (sourceKind == 'policy-notice') {
-            appendCard(TimelineCard(
-              seq: ev.seq,
-              endSeq: ev.seq,
-              turnIndex: turnIdx,
-              kind: TimelineCardKind.system,
-              title: 'policy-notice',
-              body: body,
-            ));
+            appendCard(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: turnIdx,
+                kind: TimelineCardKind.system,
+                title: 'policy-notice',
+                body: body,
+              ),
+            );
+          } else if (sourceKind == 'plan-approve') {
+            appendCard(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: turnIdx,
+                kind: TimelineCardKind.system,
+                title: 'plan-approved',
+                body: '',
+              ),
+            );
           } else {
-            appendCard(TimelineCard(
-              seq: ev.seq,
-              endSeq: ev.seq,
-              turnIndex: turnIdx,
-              kind: TimelineCardKind.user,
-              title: 'user',
-              body: body,
-              rawPrompt: body,
-              imagePaths: imgs,
-              attachmentBlobs: blobRefs.isEmpty ? null : blobRefs,
-            ));
+            appendCard(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: turnIdx,
+                kind: TimelineCardKind.user,
+                title: 'user',
+                body: body,
+                rawPrompt: body,
+                imagePaths: imgs,
+                attachmentBlobs: blobRefs.isEmpty ? null : blobRefs,
+              ),
+            );
           }
         case 'assistant/message':
           refreshAux = true;
@@ -571,16 +601,21 @@ class EventProjector {
           final usage = data['usage'] is Map
               ? Map<String, dynamic>.from(data['usage'] as Map)
               : null;
-          var cardInTokens = (usage?['inputTokens'] as num?)?.toInt() ??
+          var cardInTokens =
+              (usage?['inputTokens'] as num?)?.toInt() ??
               (usage?['input'] as num?)?.toInt();
-          var cardOutTokens = (usage?['outputTokens'] as num?)?.toInt() ??
+          var cardOutTokens =
+              (usage?['outputTokens'] as num?)?.toInt() ??
               (usage?['output'] as num?)?.toInt();
-          var cardCacheTokens = (usage?['cacheReadTokens'] as num?)?.toInt() ??
+          var cardCacheTokens =
+              (usage?['cacheReadTokens'] as num?)?.toInt() ??
               (usage?['cacheRead'] as num?)?.toInt();
-          final cardDur = (usage?['durationMs'] as num?)?.toInt() ??
+          final cardDur =
+              (usage?['durationMs'] as num?)?.toInt() ??
               (data['durationMs'] as num?)?.toInt();
           final costMap = data['cost'] is Map ? data['cost'] as Map : null;
-          final costUsd = (data['costUsd'] as num?)?.toDouble() ??
+          final costUsd =
+              (data['costUsd'] as num?)?.toDouble() ??
               (usage?['costUsd'] as num?)?.toDouble() ??
               (costMap?['totalUsd'] as num?)?.toDouble();
 
@@ -592,10 +627,13 @@ class EventProjector {
 
           if (usage != null) {
             final usageSig = '$cardInTokens:$cardOutTokens:$cardCacheTokens';
-            final dupFromEffect = lastEffectUsageSig.remove(turnIdx) == usageSig;
+            final dupFromEffect =
+                lastEffectUsageSig.remove(turnIdx) == usageSig;
             if (!dupFromEffect) {
               if (cardInTokens != null) nextIn = (nextIn ?? 0) + cardInTokens;
-              if (cardOutTokens != null) nextOut = (nextOut ?? 0) + cardOutTokens;
+              if (cardOutTokens != null) {
+                nextOut = (nextOut ?? 0) + cardOutTokens;
+              }
               if (cardCacheTokens != null) {
                 nextCache = (nextCache ?? 0) + cardCacheTokens;
               }
@@ -644,66 +682,81 @@ class EventProjector {
           }
 
           final promptForTurn = findLastUserPrompt();
-          final effectiveCache = usage != null ? (nextCache) : prevT.cacheReadTokens;
+          final effectiveCache = usage != null
+              ? (nextCache)
+              : prevT.cacheReadTokens;
 
           void appendAssistant(TimelineCard card) {
-            appendCard(card.copyWith(
-              turnIndex: turnIdx,
-              model: effectiveModel,
-              inputTokens: cardInTokens ?? nextIn,
-              outputTokens: cardOutTokens ?? nextOut,
-              cacheReadTokens: cardCacheTokens ?? effectiveCache,
-              cacheHitPercent: hitPct,
-              durationMs: cardDur,
-              costUsd: costUsd,
-              snapshotId: nextPreSnapId,
-              seriesReason: prevT.seriesReason,
-              rawPrompt: promptForTurn,
-            ));
+            appendCard(
+              card.copyWith(
+                turnIndex: turnIdx,
+                model: effectiveModel,
+                inputTokens: cardInTokens ?? nextIn,
+                outputTokens: cardOutTokens ?? nextOut,
+                cacheReadTokens: cardCacheTokens ?? effectiveCache,
+                cacheHitPercent: hitPct,
+                durationMs: cardDur,
+                costUsd: costUsd,
+                snapshotId: nextPreSnapId,
+                seriesReason: prevT.seriesReason,
+                rawPrompt: promptForTurn,
+              ),
+            );
           }
 
           if (msgObj is Map) {
             final content = msgObj['content'];
             if (content is String && content.isNotEmpty) {
-              appendAssistant(TimelineCard(
-                seq: ev.seq,
-                endSeq: ev.seq,
-                kind: TimelineCardKind.assistant,
-                title: 'assistant',
-                body: content,
-              ));
-            } else {
-              final reasoning =
-                  _extractTypedBlocks(content, 'reasoning', 'thinking');
-              if (reasoning.isNotEmpty) {
-                appendAssistant(TimelineCard(
-                  seq: ev.seq,
-                  endSeq: ev.seq,
-                  kind: TimelineCardKind.reasoning,
-                  title: 'reasoning',
-                  body: reasoning,
-                ));
-              }
-              final text = _extractTypedBlocks(content, 'text', 'text');
-              if (text.isNotEmpty) {
-                appendAssistant(TimelineCard(
+              appendAssistant(
+                TimelineCard(
                   seq: ev.seq,
                   endSeq: ev.seq,
                   kind: TimelineCardKind.assistant,
                   title: 'assistant',
-                  body: text,
-                ));
+                  body: content,
+                ),
+              );
+            } else {
+              final reasoning = _extractTypedBlocks(
+                content,
+                'reasoning',
+                'thinking',
+              );
+              if (reasoning.isNotEmpty) {
+                appendAssistant(
+                  TimelineCard(
+                    seq: ev.seq,
+                    endSeq: ev.seq,
+                    kind: TimelineCardKind.reasoning,
+                    title: 'reasoning',
+                    body: reasoning,
+                  ),
+                );
+              }
+              final text = _extractTypedBlocks(content, 'text', 'text');
+              if (text.isNotEmpty) {
+                appendAssistant(
+                  TimelineCard(
+                    seq: ev.seq,
+                    endSeq: ev.seq,
+                    kind: TimelineCardKind.assistant,
+                    title: 'assistant',
+                    body: text,
+                  ),
+                );
               }
             }
           } else if (data['content'] is String &&
               (data['content'] as String).isNotEmpty) {
-            appendAssistant(TimelineCard(
-              seq: ev.seq,
-              endSeq: ev.seq,
-              kind: TimelineCardKind.assistant,
-              title: 'assistant',
-              body: data['content'] as String,
-            ));
+            appendAssistant(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                kind: TimelineCardKind.assistant,
+                title: 'assistant',
+                body: data['content'] as String,
+              ),
+            );
           } else if (usage != null) {
             // Token-only update still attaches metrics to the latest assistant card
             // of this turn if present so Trust Bar fields stay current.
@@ -725,53 +778,62 @@ class EventProjector {
         case 'assistant/attempt':
           final failure = data['failure'];
           final code = failure is Map ? failure['code'] as String? : null;
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
-            kind: TimelineCardKind.error,
-            title: 'assistant/attempt',
-            body: _formatAttemptFailure(data),
-            errorCode: code,
-            rawPrompt: findLastUserPrompt(),
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
+              kind: TimelineCardKind.error,
+              title: 'assistant/attempt',
+              body: _formatAttemptFailure(data),
+              errorCode: code,
+              rawPrompt: findLastUserPrompt(),
+            ),
+          );
         case 'tool/call':
           final name = (data['name'] as String?) ?? 'tool';
           final args = (data['argumentsRaw'] as String?) ?? jsonEncode(data);
           final callId = _extractCallId(data);
           final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           if (callId != null) toolCallTimes[callId] = ev.time;
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: turnIdx,
-            kind: TimelineCardKind.tool,
-            title: 'tool: $name',
-            body: args,
-            callId: callId,
-            toolName: name,
-            toolArgs: args,
-            toolStatus: 'running',
-            meta: _summarizeToolArgs(name, args),
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: turnIdx,
+              kind: TimelineCardKind.tool,
+              title: 'tool: $name',
+              body: args,
+              callId: callId,
+              toolName: name,
+              toolArgs: args,
+              toolStatus: 'running',
+              meta: _summarizeToolArgs(name, args),
+            ),
+          );
         case 'tool/result':
           final msg = data['message'];
-          final isErr = (msg is Map && msg['isError'] == true) ||
-              (data['message'] is Map && (data['message'] as Map)['isError'] == true) ||
+          final isErr =
+              (msg is Map && msg['isError'] == true) ||
+              (data['message'] is Map &&
+                  (data['message'] as Map)['isError'] == true) ||
               data['isError'] == true ||
               data['error'] != null;
           final text = msg is Map ? _extractContentText(msg['content']) : '';
           final resultBody = text.isNotEmpty
               ? text
               : const JsonEncoder.withIndent('  ').convert(data);
-          final callId = _extractCallId(data) ??
+          final callId =
+              _extractCallId(data) ??
               (msg is Map
                   ? _extractCallId(Map<String, dynamic>.from(msg))
                   : null);
           final existingIdx = callId != null ? callIndex[callId] : null;
-          final durMs = (data['durationMs'] as num?)?.toInt() ??
+          final durMs =
+              (data['durationMs'] as num?)?.toInt() ??
               (msg is Map ? (msg['durationMs'] as num?)?.toInt() : null) ??
-              (callId != null && toolCallTimes.containsKey(callId) &&
+              (callId != null &&
+                      toolCallTimes.containsKey(callId) &&
                       ev.time >= toolCallTimes[callId]!
                   ? ev.time - toolCallTimes[callId]!
                   : null);
@@ -786,18 +848,20 @@ class EventProjector {
             );
             runningToolIndices.remove(existingIdx);
           } else {
-            appendCard(TimelineCard(
-              seq: ev.seq,
-              endSeq: ev.seq,
-              turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
-              kind: TimelineCardKind.tool,
-              title: isErr ? 'tool/result (error)' : 'tool/result',
-              body: resultBody,
-              callId: callId,
-              toolOutput: resultBody,
-              toolStatus: isErr ? 'error' : 'ok',
-              durationMs: durMs,
-            ));
+            appendCard(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
+                kind: TimelineCardKind.tool,
+                title: isErr ? 'tool/result (error)' : 'tool/result',
+                body: resultBody,
+                callId: callId,
+                toolOutput: resultBody,
+                toolStatus: isErr ? 'error' : 'ok',
+                durationMs: durMs,
+              ),
+            );
           }
         case 'subagent/started':
           final parentCallId = (data['parentCallId'] as String?) ?? '';
@@ -808,8 +872,7 @@ class EventProjector {
             ((data['task'] as String?) ?? '').trim().replaceAll('\n', ' '),
             180,
           );
-          final turnIdx =
-              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           final details = <String>[
             mode,
             if (maxSteps != null) 'max $maxSteps',
@@ -819,7 +882,8 @@ class EventProjector {
             taskId: taskId,
             turnIdx: turnIdx,
             seq: ev.seq,
-            line: '↳ subagent started ($details)'
+            line:
+                '↳ subagent started ($details)'
                 '${task.isNotEmpty ? ': $task' : ''}',
           );
         case 'subagent/step':
@@ -832,8 +896,7 @@ class EventProjector {
             ((data['text'] as String?) ?? '').trim().replaceAll('\n', ' '),
             200,
           );
-          final turnIdx =
-              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           final parts = <String>[
             'step ${childStep ?? '?'}',
             if (finishReason.isNotEmpty) finishReason,
@@ -854,14 +917,14 @@ class EventProjector {
           final name = (data['name'] as String?) ?? 'tool';
           final argumentsRaw = (data['argumentsRaw'] as String?) ?? '';
           final summary = _summarizeToolArgs(name, argumentsRaw);
-          final turnIdx =
-              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           appendSubagentTrace(
             parentCallId: parentCallId,
             taskId: taskId,
             turnIdx: turnIdx,
             seq: ev.seq,
-            line: '  ${childStep ?? '?'} → $name'
+            line:
+                '  ${childStep ?? '?'} → $name'
                 '${summary != null ? ' ($summary)' : ''}',
           );
         case 'subagent/tool-result':
@@ -875,8 +938,7 @@ class EventProjector {
             ((data['text'] as String?) ?? '').trim().replaceAll('\n', ' '),
             200,
           );
-          final turnIdx =
-              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           final status = isOk
               ? 'ok'
               : 'error${failureCode.isNotEmpty ? ' [$failureCode]' : ''}';
@@ -885,7 +947,8 @@ class EventProjector {
             taskId: taskId,
             turnIdx: turnIdx,
             seq: ev.seq,
-            line: '  ${childStep ?? '?'} ← $name $status'
+            line:
+                '  ${childStep ?? '?'} ← $name $status'
                 '${text.isNotEmpty ? ': $text' : ''}',
           );
         case 'subagent/completed':
@@ -899,8 +962,7 @@ class EventProjector {
             ((data['summary'] as String?) ?? '').trim().replaceAll('\n', ' '),
             200,
           );
-          final turnIdx =
-              (data['turn'] as num?)?.toInt() ?? nextTurn;
+          final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           final parts = <String>[
             'subagent ${isOk ? 'completed' : 'failed'}',
             if (mode.isNotEmpty) mode,
@@ -912,12 +974,14 @@ class EventProjector {
             taskId: taskId,
             turnIdx: turnIdx,
             seq: ev.seq,
-            line: '  ${isOk ? '✓' : '✗'} ${parts.join(' · ')}'
+            line:
+                '  ${isOk ? '✓' : '✗'} ${parts.join(' · ')}'
                 '${summary.isNotEmpty ? '\n    $summary' : ''}',
             auditStatus: isOk ? 'ok' : 'error',
           );
         case 'effect/intent':
-          final effectId = (data['effectId'] as String?) ??
+          final effectId =
+              (data['effectId'] as String?) ??
               (data['id'] as String?) ??
               'effect-${ev.seq}';
           final kind = (data['kind'] as String?) ?? 'Effect';
@@ -926,7 +990,8 @@ class EventProjector {
           final cap = data['capability'] is Map
               ? Map<String, dynamic>.from(data['capability'] as Map)
               : null;
-          final resource = (cap?['resource'] as String?) ??
+          final resource =
+              (cap?['resource'] as String?) ??
               (cap?['target'] as String?) ??
               (data['resource'] as String?) ??
               '';
@@ -937,7 +1002,10 @@ class EventProjector {
           final summaryParts = <String>[
             if (capKind.isNotEmpty) capKind,
             if (resource.isNotEmpty) resource,
-            if (isWrite) 'write' else if (cap != null && kind != 'LLMCall') 'read',
+            if (isWrite)
+              'write'
+            else if (cap != null && kind != 'LLMCall')
+              'read',
             if (mode.isNotEmpty) mode,
           ];
           final summaryBody = summaryParts.isNotEmpty
@@ -951,27 +1019,31 @@ class EventProjector {
               endSeq: ev.seq,
             ),
           );
-          upsertAuditByEffectId(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: turnIdx,
-            kind: TimelineCardKind.audit,
-            title: 'effect/$kind',
-            body: summaryBody,
-            callId: effectId,
-            toolName: kind,
-            toolArgs: cap != null ? jsonEncode(cap) : null,
-            toolStatus: 'running',
-            meta: toolCallId != null ? 'toolCall:$toolCallId' : resource,
-          ));
+          upsertAuditByEffectId(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: turnIdx,
+              kind: TimelineCardKind.audit,
+              title: 'effect/$kind',
+              body: summaryBody,
+              callId: effectId,
+              toolName: kind,
+              toolArgs: cap != null ? jsonEncode(cap) : null,
+              toolStatus: 'running',
+              meta: toolCallId != null ? 'toolCall:$toolCallId' : resource,
+            ),
+          );
         case 'effect/outcome':
           final effectId = (data['effectId'] as String?) ?? '';
           final rawStatus = (data['status'] as String?) ?? 'ok';
           final status = switch (rawStatus) {
             'ok' || 'simulated' || 'replayed' => 'ok',
             'error' || 'failed' => 'error',
-            'interrupted' || 'cancelled' || 'aborted' || 'not_applied' =>
-              'interrupted',
+            'interrupted' ||
+            'cancelled' ||
+            'aborted' ||
+            'not_applied' => 'interrupted',
             _ => 'ok',
           };
           final errMap = data['error'] is Map
@@ -979,13 +1051,13 @@ class EventProjector {
               : null;
           final errCode = errMap?['code'] as String?;
           final errMsg = errMap?['message'] as String?;
-          final kind = effectKinds[effectId] ??
-              (data['kind'] as String?) ??
-              'Effect';
+          final kind =
+              effectKinds[effectId] ?? (data['kind'] as String?) ?? 'Effect';
           final usage = data['usage'] is Map
               ? Map<String, dynamic>.from(data['usage'] as Map)
               : null;
-          final outDur = (data['durationMs'] as num?)?.toInt() ??
+          final outDur =
+              (data['durationMs'] as num?)?.toInt() ??
               (usage?['durationMs'] as num?)?.toInt() ??
               (effectStartTimes.containsKey(effectId) &&
                       ev.time >= effectStartTimes[effectId]!
@@ -997,11 +1069,15 @@ class EventProjector {
             final outT = (usage['outputTokens'] as num?)?.toInt();
             final crT = (usage['cacheReadTokens'] as num?)?.toInt();
             final prevT = trustFor(turnIdx);
-            final nextIn = inT != null ? (prevT.inputTokens ?? 0) + inT : prevT.inputTokens;
-            final nextOut =
-                outT != null ? (prevT.outputTokens ?? 0) + outT : prevT.outputTokens;
-            final nextCache =
-                crT != null ? (prevT.cacheReadTokens ?? 0) + crT : prevT.cacheReadTokens;
+            final nextIn = inT != null
+                ? (prevT.inputTokens ?? 0) + inT
+                : prevT.inputTokens;
+            final nextOut = outT != null
+                ? (prevT.outputTokens ?? 0) + outT
+                : prevT.outputTokens;
+            final nextCache = crT != null
+                ? (prevT.cacheReadTokens ?? 0) + crT
+                : prevT.cacheReadTokens;
             final hitPct = (nextIn ?? 0) > 0
                 ? (((nextCache ?? 0) / nextIn!) * 100).clamp(0.0, 100.0)
                 : null;
@@ -1050,30 +1126,36 @@ class EventProjector {
               );
             } else {
               effectCardIndex[effectId] = merged.length;
-              appendCard(TimelineCard(
-                seq: ev.seq,
-                endSeq: ev.seq,
-                turnIndex: turnIdx,
-                kind: TimelineCardKind.audit,
-                title: 'effect/$kind',
-                body: outcomeLine,
-                callId: effectId,
-                toolName: kind,
-                toolStatus: status,
-                toolOutput: outcomeLine,
-                durationMs: outDur,
-                errorCode: errCode,
-              ));
+              appendCard(
+                TimelineCard(
+                  seq: ev.seq,
+                  endSeq: ev.seq,
+                  turnIndex: turnIdx,
+                  kind: TimelineCardKind.audit,
+                  title: 'effect/$kind',
+                  body: outcomeLine,
+                  callId: effectId,
+                  toolName: kind,
+                  toolStatus: status,
+                  toolOutput: outcomeLine,
+                  durationMs: outDur,
+                  errorCode: errCode,
+                ),
+              );
             }
           }
         case 'fs/observed':
           final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
-          final paths = observedPathsByTurn.putIfAbsent(turnIdx, () => <String>{});
+          final paths = observedPathsByTurn.putIfAbsent(
+            turnIdx,
+            () => <String>{},
+          );
           baseObservedCounts.putIfAbsent(
             turnIdx,
             () => trustFor(turnIdx).observedFileCount,
           );
-          final singlePath = data['path'] as String? ?? data['resource'] as String?;
+          final singlePath =
+              data['path'] as String? ?? data['resource'] as String?;
           if (singlePath != null && singlePath.isNotEmpty) {
             paths.add(singlePath);
           }
@@ -1094,13 +1176,12 @@ class EventProjector {
           final count = baseObservedCounts[turnIdx]! + paths.length;
           putTrust(
             turnIdx,
-            trustFor(turnIdx).copyWith(
-              observedFileCount: count,
-              endSeq: ev.seq,
-            ),
+            trustFor(turnIdx)
+                .copyWith(observedFileCount: count, endSeq: ev.seq),
           );
           final sample = paths.take(3).join(', ');
-          final summaryBody = '$count file${count == 1 ? '' : 's'} observed'
+          final summaryBody =
+              '$count file${count == 1 ? '' : 's'} observed'
               '${sample.isNotEmpty ? ' ($sample${paths.length > 3 ? ', …' : ''})' : ''}';
           final obsIdx = observedAuditIdxByTurn[turnIdx];
           if (obsIdx != null &&
@@ -1112,23 +1193,26 @@ class EventProjector {
             );
           } else {
             observedAuditIdxByTurn[turnIdx] = merged.length;
-            appendCard(TimelineCard(
-              seq: ev.seq,
-              endSeq: ev.seq,
-              turnIndex: turnIdx,
-              kind: TimelineCardKind.audit,
-              title: 'fs/observed',
-              body: summaryBody,
-              toolStatus: 'ok',
-              meta: 'fs-observed-turn-$turnIdx',
-            ));
+            appendCard(
+              TimelineCard(
+                seq: ev.seq,
+                endSeq: ev.seq,
+                turnIndex: turnIdx,
+                kind: TimelineCardKind.audit,
+                title: 'fs/observed',
+                body: summaryBody,
+                toolStatus: 'ok',
+                meta: 'fs-observed-turn-$turnIdx',
+              ),
+            );
           }
         case 'control/applied':
           final control = (data['control'] as String?) ?? 'control';
           final outcome = (data['outcome'] as String?) ?? '';
           final presetVal = data['preset'] as String?;
           final approvalVal = data['approval'] as String?;
-          final routeVal = (data['route'] as String?) ?? (data['model'] as String?);
+          final routeVal =
+              (data['route'] as String?) ?? (data['model'] as String?);
           if (presetVal != null && presetVal.isNotEmpty) nextPreset = presetVal;
           if (approvalVal != null && approvalVal.isNotEmpty) {
             nextApproval = approvalVal;
@@ -1144,23 +1228,29 @@ class EventProjector {
             '$control applied${outcome.isNotEmpty ? ': $outcome' : ''}',
             if (details.isNotEmpty) details.join(' · '),
           ].join(' — ');
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
-            kind: TimelineCardKind.system,
-            title: 'control/applied',
-            body: summary,
-            meta: (presetVal != null && presetVal.isNotEmpty)
-                ? presetVal
-                : (data['mode'] as String?) ?? control,
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
+              kind: TimelineCardKind.system,
+              title: 'control/applied',
+              body: summary,
+              meta: (presetVal != null && presetVal.isNotEmpty)
+                  ? presetVal
+                  : (data['mode'] as String?) ?? control,
+            ),
+          );
         case 'policy/set':
           refreshAux = true;
           final key = data['key'] as String?;
           final val = data['value'] as String?;
-          if (key == 'preset' && val != null && val.isNotEmpty) nextPreset = val;
-          if (key == 'approval' && val != null && val.isNotEmpty) nextApproval = val;
+          if (key == 'preset' && val != null && val.isNotEmpty) {
+            nextPreset = val;
+          }
+          if (key == 'approval' && val != null && val.isNotEmpty) {
+            nextApproval = val;
+          }
           if (key == 'route' && val != null && val.isNotEmpty) nextModel = val;
         case 'permission/rule-added':
         case 'permission/rule-removed':
@@ -1168,7 +1258,8 @@ class EventProjector {
         case 'compaction/applied':
         case 'compaction/summary':
           final strategy = (data['strategy'] as String?) ?? '';
-          final fallbackReason = (data['fallbackReason'] as String?)?.trim() ?? '';
+          final fallbackReason =
+              (data['fallbackReason'] as String?)?.trim() ?? '';
           final replacedRaw = data['replacedSeqs'];
           final replacedCount = replacedRaw is List ? replacedRaw.length : 0;
           final beforeTokens = (data['beforeTokens'] as num?)?.toInt();
@@ -1192,34 +1283,39 @@ class EventProjector {
               'fallback ${_shortProjectionText(fallbackReason, 90)}',
           ];
           final strategySuffix = strategy.isEmpty ? '' : ' ($strategy)';
-          final detailsSuffix =
-              details.isEmpty ? '' : ' · ${details.join(' · ')}';
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
-            kind: TimelineCardKind.system,
-            title: 'compaction',
-            body: 'context compacted$strategySuffix$detailsSuffix',
-            compactionSummary: compactionSummary.isEmpty
-                ? null
-                : compactionSummary,
-          ));
+          final detailsSuffix = details.isEmpty
+              ? ''
+              : ' · ${details.join(' · ')}';
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
+              kind: TimelineCardKind.system,
+              title: 'compaction',
+              body: 'context compacted$strategySuffix$detailsSuffix',
+              compactionSummary: compactionSummary.isEmpty
+                  ? null
+                  : compactionSummary,
+            ),
+          );
         case 'loop/tripped':
           final rule = (data['rule'] as String?)?.trim() ?? '';
           final detail = (data['detail'] as String?)?.trim() ?? '';
           final action = (data['action'] as String?)?.trim() ?? '';
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
-            kind: TimelineCardKind.error,
-            title: 'loop/tripped',
-            body: detail.isNotEmpty ? detail : '$rule $action'.trim(),
-            errorCode: rule.isEmpty ? null : rule,
-            meta: action.isEmpty ? null : action,
-            rawPrompt: findLastUserPrompt(),
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              turnIndex: (data['turn'] as num?)?.toInt() ?? nextTurn,
+              kind: TimelineCardKind.error,
+              title: 'loop/tripped',
+              body: detail.isNotEmpty ? detail : '$rule $action'.trim(),
+              errorCode: rule.isEmpty ? null : rule,
+              meta: action.isEmpty ? null : action,
+              rawPrompt: findLastUserPrompt(),
+            ),
+          );
         case 'snapshot/created':
           refreshAux = true;
           if (data['phase'] == 'pre') {
@@ -1228,11 +1324,9 @@ class EventProjector {
             if (sid != null && sid.isNotEmpty) {
               nextPreSnapId = sid;
               final turnIdx =
-                  (data['turn'] as num?)?.toInt() ?? (nextTurn > 0 ? nextTurn : 0);
-              putTrust(
-                turnIdx,
-                trustFor(turnIdx).copyWith(snapshotId: sid),
-              );
+                  (data['turn'] as num?)?.toInt() ??
+                  (nextTurn > 0 ? nextTurn : 0);
+              putTrust(turnIdx, trustFor(turnIdx).copyWith(snapshotId: sid));
             }
           }
         case 'revert/staged':
@@ -1246,11 +1340,12 @@ class EventProjector {
           refreshAux = true;
           notifyUser = true;
           final aid = data['approvalId'] as String?;
-          final toolLabel = ((data['toolName'] as String?) ??
-                  (data['action'] as String?) ??
-                  (data['kind'] as String?) ??
-                  '')
-              .trim();
+          final toolLabel =
+              ((data['toolName'] as String?) ??
+                      (data['action'] as String?) ??
+                      (data['kind'] as String?) ??
+                      '')
+                  .trim();
           final resourceLabel = ((data['resource'] as String?) ?? '').trim();
           final approvalBody = [
             if (toolLabel.isNotEmpty) toolLabel,
@@ -1281,8 +1376,8 @@ class EventProjector {
               final resolvedStatus = outcome == 'allowed-once'
                   ? 'ok'
                   : outcome == 'rejected'
-                      ? 'error'
-                      : 'interrupted';
+                  ? 'error'
+                  : 'interrupted';
               idxState.updateApprovalStatus(
                 turnIndex: prev.turnIndex,
                 previousStatus: prev.toolStatus,
@@ -1299,45 +1394,56 @@ class EventProjector {
           refreshAux = true;
         case 'job/started':
           refreshAux = true;
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            kind: TimelineCardKind.system,
-            title: 'job/started',
-            body: '${data['jobId'] ?? ''} (${data['kind'] ?? 'shell'})'.trim(),
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              kind: TimelineCardKind.system,
+              title: 'job/started',
+              body: '${data['jobId'] ?? ''} (${data['kind'] ?? 'shell'})'
+                  .trim(),
+            ),
+          );
         case 'job/exited':
           refreshAux = true;
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            kind: TimelineCardKind.system,
-            title: 'job/exited',
-            body: '${data['jobId'] ?? ''} exit=${data['exitCode'] ?? '?'}'.trim(),
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              kind: TimelineCardKind.system,
+              title: 'job/exited',
+              body: '${data['jobId'] ?? ''} exit=${data['exitCode'] ?? '?'}'
+                  .trim(),
+            ),
+          );
         case 'job/killed':
           refreshAux = true;
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            kind: TimelineCardKind.system,
-            title: 'job/killed',
-            body: (data['jobId'] as String?) ?? '',
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              kind: TimelineCardKind.system,
+              title: 'job/killed',
+              body: (data['jobId'] as String?) ?? '',
+            ),
+          );
         case 'question/asked':
           refreshAux = true;
           notifyUser = true;
-          appendCard(TimelineCard(
-            seq: ev.seq,
-            endSeq: ev.seq,
-            kind: TimelineCardKind.system,
-            title: 'question/asked',
-            body: _extractQuestionPrompt(data),
-          ));
+          appendCard(
+            TimelineCard(
+              seq: ev.seq,
+              endSeq: ev.seq,
+              kind: TimelineCardKind.system,
+              title: 'question/asked',
+              body: _extractQuestionPrompt(data),
+            ),
+          );
         case 'todo/write':
         case 'todo/updated':
         case 'plan/updated':
-          final rawList = (data['todos'] as List?) ??
+          final rawList =
+              (data['todos'] as List?) ??
               (data['items'] as List?) ??
               (data['steps'] as List?);
           if (rawList != null) {
@@ -1347,12 +1453,13 @@ class EventProjector {
                 .where((s) => s.title.isNotEmpty)
                 .toList(growable: false);
             final explanation = ((data['explanation'] as String?) ?? '').trim();
-            final done =
-                nextPlanSteps.where((s) => s.isDone).length;
+            final done = nextPlanSteps.where((s) => s.isDone).length;
             final total = nextPlanSteps.length;
             final bodyLines = nextPlanSteps
-                .map((s) =>
-                    '- [${s.isDone ? 'x' : (s.status == 'in_progress' ? '>' : ' ')}] ${s.title}')
+                .map(
+                  (s) =>
+                      '- [${s.isDone ? 'x' : (s.status == 'in_progress' ? '>' : ' ')}] ${s.title}',
+                )
                 .join('\n');
             final planCard = TimelineCard(
               seq: ev.seq,
@@ -1363,9 +1470,12 @@ class EventProjector {
               body: bodyLines,
               meta: explanation.isEmpty ? null : explanation,
             );
-            if (idxState.planCardIdx >= 0 && idxState.planCardIdx < merged.length) {
+            if (idxState.planCardIdx >= 0 &&
+                idxState.planCardIdx < merged.length) {
               final existingPlan = merged[idxState.planCardIdx];
-              merged[idxState.planCardIdx] = planCard.copyWith(seq: existingPlan.seq);
+              merged[idxState.planCardIdx] = planCard.copyWith(
+                seq: existingPlan.seq,
+              );
             } else {
               idxState.planCardIdx = merged.length;
               appendCard(planCard);
@@ -1375,12 +1485,10 @@ class EventProjector {
           final goalText = ((data['goal'] as String?) ?? '').trim();
           final active = data['active'] == true;
           final paused = data['paused'] == true;
-          final rounds = (data['rounds'] as num?)?.toInt() ??
-              nextGoal?.rounds ??
-              0;
-          final maxRounds = (data['maxRounds'] as num?)?.toInt() ??
-              nextGoal?.maxRounds ??
-              0;
+          final rounds =
+              (data['rounds'] as num?)?.toInt() ?? nextGoal?.rounds ?? 0;
+          final maxRounds =
+              (data['maxRounds'] as num?)?.toInt() ?? nextGoal?.maxRounds ?? 0;
           final turnIdx = (data['turn'] as num?)?.toInt() ?? nextTurn;
           if (!active && goalText.isEmpty) {
             nextGoal = null;
@@ -1444,7 +1552,15 @@ class EventProjector {
     try {
       final decoded = jsonDecode(rawArgs);
       if (decoded is Map) {
-        for (final key in ['path', 'file', 'command', 'cmd', 'query', 'url', 'name']) {
+        for (final key in [
+          'path',
+          'file',
+          'command',
+          'cmd',
+          'query',
+          'url',
+          'name',
+        ]) {
           final v = decoded[key];
           if (v is String && v.trim().isNotEmpty) {
             final clean = v.trim().replaceAll('\n', ' ');
@@ -1494,10 +1610,13 @@ class EventProjector {
     final direct = (data['prompt'] as String?) ?? (data['question'] as String?);
     if (direct != null && direct.trim().isNotEmpty) return direct.trim();
     final rawQuestions = data['questions'];
-    if (rawQuestions is List && rawQuestions.isNotEmpty && rawQuestions.first is Map) {
+    if (rawQuestions is List &&
+        rawQuestions.isNotEmpty &&
+        rawQuestions.first is Map) {
       final q = rawQuestions.first as Map;
       final hdr = (q['header'] as String?)?.trim() ?? '';
-      final body = ((q['question'] as String?) ?? (q['prompt'] as String?) ?? '').trim();
+      final body =
+          ((q['question'] as String?) ?? (q['prompt'] as String?) ?? '').trim();
       if (hdr.isNotEmpty && body.isNotEmpty) return '$hdr: $body';
       if (body.isNotEmpty) return body;
       if (hdr.isNotEmpty) return hdr;
@@ -1510,7 +1629,9 @@ class EventProjector {
     if (content is! List) return const <String>[];
     final out = <String>[];
     for (final item in content) {
-      if (item is Map && item['blobHash'] is String && '${item['blobHash']}'.isNotEmpty) {
+      if (item is Map &&
+          item['blobHash'] is String &&
+          '${item['blobHash']}'.isNotEmpty) {
         out.add(item['blobHash'] as String);
       }
     }
@@ -1531,7 +1652,11 @@ class EventProjector {
     return '';
   }
 
-  static String _extractTypedBlocks(dynamic content, String kind, String field) {
+  static String _extractTypedBlocks(
+    dynamic content,
+    String kind,
+    String field,
+  ) {
     if (content is! List) return '';
     final parts = <String>[];
     for (final item in content) {

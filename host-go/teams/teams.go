@@ -15,7 +15,11 @@ import (
 	"ruyi.local/host/eventstore"
 )
 
-const teamSessionPrefix = "team_"
+// TeamSessionPrefix is the event-store stream prefix used for team state.
+// These streams are internal coordination logs, not user chat sessions.
+const TeamSessionPrefix = "team_"
+
+const teamSessionPrefix = TeamSessionPrefix
 
 var (
 	validIDRe             = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)

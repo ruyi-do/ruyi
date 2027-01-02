@@ -1,3 +1,4 @@
+import 'dart:async' show runZonedGuarded;
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,117 +25,144 @@ import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_even
 import 'package:ruyi_desktop/features/workbench/presentation/bloc/workbench_state.dart';
 
 void main() {
-  test('SettingsLocalDataSource + SettingsCubit persist themeMode and localeCode', () async {
-    final dir = await Directory.systemTemp.createTemp('ruyi_settings_test_');
-    try {
-      final path = '${dir.path}/desktop_settings.json';
-      final ds = SettingsLocalDataSource(settingsFilePath: path);
-      final cubit = SettingsCubit(localDataSource: ds);
-      await cubit.load();
-      expect(cubit.state.themeMode, ThemeMode.system);
-      expect(cubit.state.localeCode, isNull);
+  test(
+    'SettingsLocalDataSource + SettingsCubit persist themeMode and localeCode',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('ruyi_settings_test_');
+      try {
+        final path = '${dir.path}/desktop_settings.json';
+        final ds = SettingsLocalDataSource(settingsFilePath: path);
+        final cubit = SettingsCubit(localDataSource: ds);
+        await cubit.load();
+        expect(cubit.state.themeMode, ThemeMode.system);
+        expect(cubit.state.localeCode, isNull);
 
-      await cubit.setThemeMode(ThemeMode.dark);
-      await cubit.setLocaleCode('zh');
-      expect(cubit.state.themeMode, ThemeMode.dark);
-      expect(cubit.state.locale, const Locale('zh'));
+        await cubit.setThemeMode(ThemeMode.dark);
+        await cubit.setLocaleCode('zh');
+        expect(cubit.state.themeMode, ThemeMode.dark);
+        expect(cubit.state.locale, const Locale('zh'));
 
-      // Reload into a fresh cubit instance from disk.
-      final reloaded = SettingsCubit(localDataSource: SettingsLocalDataSource(settingsFilePath: path));
-      await reloaded.load();
-      expect(reloaded.state.themeMode, ThemeMode.dark);
-      expect(reloaded.state.localeCode, 'zh');
+        // Reload into a fresh cubit instance from disk.
+        final reloaded = SettingsCubit(
+          localDataSource: SettingsLocalDataSource(settingsFilePath: path),
+        );
+        await reloaded.load();
+        expect(reloaded.state.themeMode, ThemeMode.dark);
+        expect(reloaded.state.localeCode, 'zh');
 
-      // Reset locale back to system default (null) and verify persisted null.
-      await reloaded.setLocaleCode(null);
-      final reloadedAgain =
-          SettingsCubit(localDataSource: SettingsLocalDataSource(settingsFilePath: path));
-      await reloadedAgain.load();
-      expect(reloadedAgain.state.themeMode, ThemeMode.dark);
-      expect(reloadedAgain.state.localeCode, isNull);
+        // Reset locale back to system default (null) and verify persisted null.
+        await reloaded.setLocaleCode(null);
+        final reloadedAgain = SettingsCubit(
+          localDataSource: SettingsLocalDataSource(settingsFilePath: path),
+        );
+        await reloadedAgain.load();
+        expect(reloadedAgain.state.themeMode, ThemeMode.dark);
+        expect(reloadedAgain.state.localeCode, isNull);
 
-      // Corrupt JSON falls back safely to defaults.
-      await File(path).writeAsString('{broken-json');
-      final fallback = SettingsCubit(localDataSource: SettingsLocalDataSource(settingsFilePath: path));
-      await fallback.load();
-      expect(fallback.state.themeMode, ThemeMode.system);
-      expect(fallback.state.localeCode, isNull);
+        // Corrupt JSON falls back safely to defaults.
+        await File(path).writeAsString('{broken-json');
+        final fallback = SettingsCubit(
+          localDataSource: SettingsLocalDataSource(settingsFilePath: path),
+        );
+        await fallback.load();
+        expect(fallback.state.themeMode, ThemeMode.system);
+        expect(fallback.state.localeCode, isNull);
 
-      await cubit.close();
-      await reloaded.close();
-      await reloadedAgain.close();
-      await fallback.close();
-    } finally {
-      await dir.delete(recursive: true);
-    }
-  });
+        await cubit.close();
+        await reloaded.close();
+        await reloadedAgain.close();
+        await fallback.close();
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    },
+  );
 
-  test('AuthLocalDataSource saves 0600 auth.json and reads string/object formats', () async {
-    final dir = await Directory.systemTemp.createTemp('ruyi_auth_test_');
-    try {
-      final path = '${dir.path}/auth.json';
-      final ds = AuthLocalDataSource(authFilePath: path);
-      await ds.saveEntries({'deepseek': 'sk-ds', 'moonshot': 'sk-ms'});
+  test(
+    'AuthLocalDataSource saves 0600 auth.json and reads string/object formats',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('ruyi_auth_test_');
+      try {
+        final path = '${dir.path}/auth.json';
+        final ds = AuthLocalDataSource(authFilePath: path);
+        await ds.saveEntries({'deepseek': 'sk-ds', 'moonshot': 'sk-ms'});
 
-      final raw = await File(path).readAsString();
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      expect((decoded['deepseek'] as Map)['key'], 'sk-ds');
+        final raw = await File(path).readAsString();
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        expect((decoded['deepseek'] as Map)['key'], 'sk-ds');
 
-      final loaded = await ds.loadEntries();
-      expect(loaded, {'deepseek': 'sk-ds', 'moonshot': 'sk-ms'});
-    } finally {
-      await dir.delete(recursive: true);
-    }
-  });
+        final loaded = await ds.loadEntries();
+        expect(loaded, {'deepseek': 'sk-ds', 'moonshot': 'sk-ms'});
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    },
+  );
 
   test('GetIt + WorkbenchRepositoryImpl consume SSE, snapshot diff, and provider reload', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
 
     server.listen((req) async {
-      if (req.headers.value(HttpHeaders.authorizationHeader) != 'Bearer tok_test') {
+      if (req.headers.value(HttpHeaders.authorizationHeader) !=
+          'Bearer tok_test') {
         req.response.statusCode = 401;
         await req.response.close();
         return;
       }
       if (req.uri.path == '/providers/reload' && req.method == 'POST') {
         req.response.headers.contentType = ContentType.json;
-        req.response.write(jsonEncode({
-          'ok': true,
-          'defaultModel': 'deepseek/deepseek-flash',
-          'providers': [
-            {
-              'id': 'deepseek',
-              'name': 'DeepSeek',
-              'baseUrl': 'https://api.deepseek.com',
-              'configured': true,
-              'authSource': 'auth-file',
-              'authOptional': false,
-              'modelCount': 3,
-            }
-          ],
-        }));
+        req.response.write(
+          jsonEncode({
+            'ok': true,
+            'defaultModel': 'deepseek/deepseek-flash',
+            'providers': [
+              {
+                'id': 'deepseek',
+                'name': 'DeepSeek',
+                'baseUrl': 'https://api.deepseek.com',
+                'configured': true,
+                'authSource': 'auth-file',
+                'authOptional': false,
+                'modelCount': 3,
+              },
+            ],
+          }),
+        );
         await req.response.close();
         return;
       }
       if (req.uri.path == '/sessions/ses_1/snapshots/diff') {
         req.response.headers.contentType = ContentType.json;
-        req.response.write(jsonEncode({
-          'fromSnapshotId': 'snap_1',
-          'toSnapshotId': 'snap_2',
-          'paths': ['lib/main.dart'],
-          'diff': '--- a/lib/main.dart\n+++ b/lib/main.dart\n@@ -1 +1 @@\n-old\n+new\n',
-          'truncated': false,
-        }));
+        req.response.write(
+          jsonEncode({
+            'fromSnapshotId': 'snap_1',
+            'toSnapshotId': 'snap_2',
+            'paths': ['lib/main.dart'],
+            'diff': '--- a/lib/main.dart\n+++ b/lib/main.dart\n@@ -1 +1 @@\n-old\n+new\n',
+            'truncated': false,
+          }),
+        );
         await req.response.close();
         return;
       }
       if (req.uri.path == '/sessions/ses_1/stream') {
-        req.response.headers.set(HttpHeaders.contentTypeHeader, 'text/event-stream');
-        req.response.write('event: stream.delta\ndata: {"type":"reasoning-delta","text":"think "}\n\n');
-        req.response.write('event: stream.delta\ndata: {"type":"text-delta","text":"hel"}\n\n');
-        req.response.write('id: 0\nevent: session.event\ndata: {"seq":0,"time":1,"type":"turn/start","data":{"turn":1}}\n\n');
-        req.response.write('id: 1\nevent: session.event\ndata: {"seq":1,"time":2,"type":"user/message","data":{"content":[{"type":"text","text":"hi"}]}}\n\n');
+        req.response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'text/event-stream',
+        );
+        req.response.write(
+          'event: stream.delta\ndata: {"type":"reasoning-delta","text":"think "}\n\n',
+        );
+        req.response.write(
+          'event: stream.delta\ndata: {"type":"text-delta","text":"hel"}\n\n',
+        );
+        req.response.write(
+          'id: 0\nevent: session.event\ndata: {"seq":0,"time":1,"type":"turn/start","data":{"turn":1}}\n\n',
+        );
+        req.response.write(
+          'id: 1\nevent: session.event\ndata: {"seq":1,"time":2,"type":"user/message","data":{"content":[{"type":"text","text":"hi"}]}}\n\n',
+        );
         await req.response.close();
         return;
       }
@@ -146,15 +174,21 @@ void main() {
       }
       if (req.uri.path == '/sessions/ses_1/metrics') {
         req.response.headers.contentType = ContentType.json;
-        req.response.write(jsonEncode({
-          'eventCount': 12,
-          'toolResults': 3,
-          'errors': 1,
-          'tokens': {'input': 500, 'output': 120, 'cacheRead': 250},
-          'cache': {'inputTokens': 500, 'cacheReadTokens': 250, 'hitRate': 0.5},
-          'cost': {'totalUsd': 0.0123},
-          'quality': {'turns': 2, 'steps': 4},
-        }));
+        req.response.write(
+          jsonEncode({
+            'eventCount': 12,
+            'toolResults': 3,
+            'errors': 1,
+            'tokens': {'input': 500, 'output': 120, 'cacheRead': 250},
+            'cache': {
+              'inputTokens': 500,
+              'cacheReadTokens': 250,
+              'hitRate': 0.5,
+            },
+            'cost': {'totalUsd': 0.0123},
+            'quality': {'turns': 2, 'steps': 4},
+          }),
+        );
         await req.response.close();
         return;
       }
@@ -256,7 +290,9 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('ruyi_cubit_test_');
       addTearDown(() => dir.deleteSync(recursive: true));
       return AuthCubit(
-        repository: _FakeAuthRepo(AuthLocalDataSource(authFilePath: '${dir.path}/auth.json')),
+        repository: _FakeAuthRepo(
+          AuthLocalDataSource(authFilePath: '${dir.path}/auth.json'),
+        ),
       );
     },
     act: (cubit) async {
@@ -265,9 +301,18 @@ void main() {
     },
     expect: () => [
       const AuthState(status: AuthStatus.saving),
-      const AuthState(status: AuthStatus.saved, entries: {'deepseek': 'sk-123'}),
-      const AuthState(status: AuthStatus.loading, entries: {'deepseek': 'sk-123'}),
-      const AuthState(status: AuthStatus.loaded, entries: {'deepseek': 'sk-123'}),
+      const AuthState(
+        status: AuthStatus.saved,
+        entries: {'deepseek': 'sk-123'},
+      ),
+      const AuthState(
+        status: AuthStatus.loading,
+        entries: {'deepseek': 'sk-123'},
+      ),
+      const AuthState(
+        status: AuthStatus.loaded,
+        entries: {'deepseek': 'sk-123'},
+      ),
     ],
   );
 
@@ -281,7 +326,11 @@ void main() {
       bloc.add(const WorkbenchErrorCleared());
     },
     expect: () => [
-      const WorkbenchState(connected: true, activeSessionId: 'ses_1', inspectorOpen: true),
+      const WorkbenchState(
+        connected: true,
+        activeSessionId: 'ses_1',
+        inspectorOpen: true,
+      ),
       const WorkbenchState(
         connected: true,
         activeSessionId: 'ses_1',
@@ -302,10 +351,17 @@ void main() {
     build: () => WorkbenchBloc(repository: _StubWorkbenchRepo()),
     seed: () => const WorkbenchState(connected: true, activeSessionId: 'ses_b'),
     act: (bloc) {
-      bloc.add(const WorkbenchStreamDeltasReceived(sessionId: 'ses_a', textDelta: 'stale'));
-      bloc.add(const WorkbenchEventsReceived('ses_a', [
-        EventEntity(seq: 1, time: 1, type: 'turn/start', data: {'turn': 1}),
-      ]));
+      bloc.add(
+        const WorkbenchStreamDeltasReceived(
+          sessionId: 'ses_a',
+          textDelta: 'stale',
+        ),
+      );
+      bloc.add(
+        const WorkbenchEventsReceived('ses_a', [
+          EventEntity(seq: 1, time: 1, type: 'turn/start', data: {'turn': 1}),
+        ]),
+      );
       bloc.add(const WorkbenchStreamErrorOccurred('ses_a', 'stale error'));
     },
     expect: () => const <WorkbenchState>[],
@@ -320,24 +376,32 @@ void main() {
     expect(lines[5].kind, DiffLineKind.added);
   });
 
-  test('WorkbenchDtos.metricsFromJson preserves explicit zero contextTokens', () {
-    final metrics = WorkbenchDtos.metricsFromJson({
-      'tokens': {'input': 500, 'output': 100, 'context': 0},
-    });
-    expect(metrics.inputTokens, 500);
-    expect(metrics.contextTokens, 0);
-    expect(metrics.cacheReported, isTrue);
+  test(
+    'WorkbenchDtos.metricsFromJson preserves explicit zero contextTokens',
+    () {
+      final metrics = WorkbenchDtos.metricsFromJson({
+        'tokens': {'input': 500, 'output': 100, 'context': 0},
+      });
+      expect(metrics.inputTokens, 500);
+      expect(metrics.contextTokens, 0);
+      expect(metrics.cacheReported, isTrue);
 
-    final unreported = WorkbenchDtos.metricsFromJson({
-      'tokens': {'input': 500, 'output': 100},
-      'cache': {'hitRate': 0, 'cacheReported': false},
-    });
-    expect(unreported.cacheReported, isFalse);
-  });
+      final unreported = WorkbenchDtos.metricsFromJson({
+        'tokens': {'input': 500, 'output': 100},
+        'cache': {'hitRate': 0, 'cacheReported': false},
+      });
+      expect(unreported.cacheReported, isFalse);
+    },
+  );
 
   test('WorkbenchDtos.metricsFromJson maps cache attribution without server totals', () {
     final metrics = WorkbenchDtos.metricsFromJson({
-      'tokens': {'input': 1000, 'output': 200, 'cacheRead': 400, 'cacheWrite': 100},
+      'tokens': {
+        'input': 1000,
+        'output': 200,
+        'cacheRead': 400,
+        'cacheWrite': 100,
+      },
       'cache': {'hitRate': 0.4, 'cacheReported': true},
       'seriesStartsByReason': {'initial': 1, 'compaction': 2},
     });
@@ -348,37 +412,47 @@ void main() {
     expect(metrics.compactions, 0);
   });
 
-  test('WorkbenchDtos.questionFromJson keeps all nested questions in prompt', () {
-    final q = WorkbenchDtos.questionFromJson({
-      'questionId': 'q_1',
-      'questions': [
-        {'header': 'Scope', 'question': 'Which module?', 'options': ['A', 'B']},
-        {'header': 'Mode', 'question': 'Apply directly?'},
-      ],
-    });
-    expect(q.prompt, contains('1. Scope: Which module?'));
-    expect(q.prompt, contains('2. Mode: Apply directly?'));
-    expect(q.options, ['A', 'B']);
-  });
+  test(
+    'WorkbenchDtos.questionFromJson keeps all nested questions in prompt',
+    () {
+      final q = WorkbenchDtos.questionFromJson({
+        'questionId': 'q_1',
+        'questions': [
+          {
+            'header': 'Scope',
+            'question': 'Which module?',
+            'options': ['A', 'B'],
+          },
+          {'header': 'Mode', 'question': 'Apply directly?'},
+        ],
+      });
+      expect(q.prompt, contains('1. Scope: Which module?'));
+      expect(q.prompt, contains('2. Mode: Apply directly?'));
+      expect(q.options, ['A', 'B']);
+    },
+  );
 
-  test('UnifiedDiffParser groups sections and builds side-by-side split rows', () {
-    const parser = UnifiedDiffParser();
-    final sections = parser.parseSections(
-      'diff --git a/lib/main.dart b/lib/main.dart\n--- a/lib/main.dart\n+++ b/lib/main.dart\n@@ -1,2 +1,2 @@\n-old\n+new\n unchanged',
-    );
-    expect(sections.length, 1);
-    expect(sections.single.path, 'lib/main.dart');
-    final split = sections.single.toSplitRows();
-    expect(split.length, 3);
-    expect(split[0].isHunk, true);
-    expect(split[1].left?.line.text, '-old');
-    expect(split[1].left?.oldNumber, 1);
-    expect(split[1].right?.line.text, '+new');
-    expect(split[1].right?.newNumber, 1);
-    expect(split[2].left?.line.text, ' unchanged');
-    expect(split[2].left?.oldNumber, 2);
-    expect(split[2].left?.newNumber, 2);
-  });
+  test(
+    'UnifiedDiffParser groups sections and builds side-by-side split rows',
+    () {
+      const parser = UnifiedDiffParser();
+      final sections = parser.parseSections(
+        'diff --git a/lib/main.dart b/lib/main.dart\n--- a/lib/main.dart\n+++ b/lib/main.dart\n@@ -1,2 +1,2 @@\n-old\n+new\n unchanged',
+      );
+      expect(sections.length, 1);
+      expect(sections.single.path, 'lib/main.dart');
+      final split = sections.single.toSplitRows();
+      expect(split.length, 3);
+      expect(split[0].isHunk, true);
+      expect(split[1].left?.line.text, '-old');
+      expect(split[1].left?.oldNumber, 1);
+      expect(split[1].right?.line.text, '+new');
+      expect(split[1].right?.newNumber, 1);
+      expect(split[2].left?.line.text, ' unchanged');
+      expect(split[2].left?.oldNumber, 2);
+      expect(split[2].left?.newNumber, 2);
+    },
+  );
 
   blocTest<WorkbenchBloc, WorkbenchState>(
     'WorkbenchBloc handles job input and archive filter toggle',
@@ -497,31 +571,37 @@ void main() {
 
   registerLiveDaemonTest();
 
-  test('RuyiApiClient.requestJson decodes large payloads via Isolate.run', () async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
+  test(
+    'RuyiApiClient.requestJson decodes large payloads via Isolate.run',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
 
-    final items = List<Map<String, dynamic>>.generate(
-      1200,
-      (i) => {'seq': i, 'text': 'payload-' * 8},
-    );
-    final encoded = jsonEncode({'events': items, 'hasMore': false});
-    expect(encoded.length, greaterThan(64 * 1024));
+      final items = List<Map<String, dynamic>>.generate(
+        1200,
+        (i) => {'seq': i, 'text': 'payload-' * 8},
+      );
+      final encoded = jsonEncode({'events': items, 'hasMore': false});
+      expect(encoded.length, greaterThan(64 * 1024));
 
-    server.listen((req) async {
-      req.response.headers.contentType = ContentType.json;
-      req.response.write(encoded);
-      await req.response.close();
-    });
+      server.listen((req) async {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(encoded);
+        await req.response.close();
+      });
 
-    final client = RuyiApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
-    addTearDown(client.close);
+      final client = RuyiApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
+      addTearDown(client.close);
 
-    final decoded = await client.requestJson('GET', '/sessions/ses_big/events');
-    expect(decoded['hasMore'], false);
-    expect((decoded['events'] as List).length, 1200);
-    expect(((decoded['events'] as List).last as Map)['seq'], 1199);
-  });
+      final decoded = await client.requestJson(
+        'GET',
+        '/sessions/ses_big/events',
+      );
+      expect(decoded['hasMore'], false);
+      expect((decoded['events'] as List).length, 1200);
+      expect(((decoded['events'] as List).last as Map)['seq'], 1199);
+    },
+  );
 }
 
 class _FakeAuthRepo implements AuthRepository {
@@ -532,7 +612,8 @@ class _FakeAuthRepo implements AuthRepository {
   Future<Map<String, String>> loadEntries() => _ds.loadEntries();
 
   @override
-  Future<void> saveAndReload(Map<String, String> entries) => _ds.saveEntries(entries);
+  Future<void> saveAndReload(Map<String, String> entries) =>
+      _ds.saveEntries(entries);
 }
 
 class _StubWorkbenchRepo implements WorkbenchRepository {
@@ -548,21 +629,24 @@ class _FakeJobAndSessionRepo implements WorkbenchRepository {
 
   @override
   Future<PolicyEntity> getPolicy(String sessionId) async => const PolicyEntity(
-        policyDigest: 'dig_1',
-        preset: 'build',
-        approval: 'ask',
-        route: 'deepseek/deepseek-flash',
-        savedRules: [],
-      );
+    policyDigest: 'dig_1',
+    preset: 'build',
+    approval: 'ask',
+    route: 'deepseek/deepseek-flash',
+    savedRules: [],
+  );
 
   @override
-  Future<List<ApprovalEntity>> listApprovals(String sessionId) async => const [];
+  Future<List<ApprovalEntity>> listApprovals(String sessionId) async =>
+      const [];
 
   @override
-  Future<List<QuestionEntity>> listQuestions(String sessionId) async => const [];
+  Future<List<QuestionEntity>> listQuestions(String sessionId) async =>
+      const [];
 
   @override
-  Future<List<SnapshotEntity>> listSnapshots(String sessionId) async => const [];
+  Future<List<SnapshotEntity>> listSnapshots(String sessionId) async =>
+      const [];
 
   @override
   Future<List<RevertEntity>> listReverts(String sessionId) async => const [];
@@ -571,7 +655,8 @@ class _FakeJobAndSessionRepo implements WorkbenchRepository {
   Future<List<JobEntity>> listJobs(String sessionId) async => const [];
 
   @override
-  Future<MetricsEntity> getMetrics(String sessionId) async => const MetricsEntity(
+  Future<MetricsEntity> getMetrics(String sessionId) async =>
+      const MetricsEntity(
         turns: 0,
         steps: 0,
         eventCount: 0,
@@ -595,15 +680,14 @@ class _FakeJobAndSessionRepo implements WorkbenchRepository {
     String jobId, {
     int offset = 0,
     int limit = 65536,
-  }) async =>
-      JobOutputEntity(
-        content: _output,
-        offset: 0,
-        nextOffset: _output.length,
-        totalBytes: _output.length,
-        truncated: false,
-        eof: false,
-      );
+  }) async => JobOutputEntity(
+    content: _output,
+    offset: 0,
+    nextOffset: _output.length,
+    totalBytes: _output.length,
+    truncated: false,
+    eof: false,
+  );
 
   @override
   Stream<EventEntity> subscribe(String sessionId, {int afterSeq = -1}) =>
@@ -651,4 +735,30 @@ void registerLiveDaemonTest() {
     await daemon.stop();
     expect(daemon.endpoint, isNull);
   });
+  test(
+    'cancelling SSE during forced client close raises no unhandled async error',
+    () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      final uncaught = <Object>[];
+      await runZonedGuarded(() async {
+        final client = RuyiApiClient(
+          baseUrl: 'http://127.0.0.1:${server.port}',
+        );
+        server.listen((req) {
+          req.response.headers.contentType = ContentType(
+            'text',
+            'event-stream',
+          );
+          req.response.write('event: message\ndata: {"ok":true}\n\n');
+        });
+        final sub = client.subscribeSse('/sse').listen((_) {}, onError: (_) {});
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        client.close();
+        await sub.cancel();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }, (err, st) => uncaught.add(err));
+      await server.close(force: true);
+      expect(uncaught, isEmpty);
+    },
+  );
 }

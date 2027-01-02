@@ -3003,4 +3003,205 @@ class AppLocalizationsZh extends AppLocalizations {
   ) {
     return '首请求 $input · 未缓存 $uncached · 命中 $hit%';
   }
+
+  @override
+  String get subagentCreateTitle => '新建子代理';
+
+  @override
+  String get subagentEditTitle => '编辑子代理';
+
+  @override
+  String get subagentDeleteTitle => '删除子代理？';
+
+  @override
+  String subagentDeleteConfirm(String name) {
+    return '将从 ~/.ruyi/subagents 删除用户子代理 $name，不会影响工作区文件。';
+  }
+
+  @override
+  String get subagentSaved => '子代理已保存';
+
+  @override
+  String get subagentDeleted => '子代理已删除';
+
+  @override
+  String get subagentWorkspaceReadOnly => '工作区清单只读';
+
+  @override
+  String get subagentManageHint =>
+      '可在 ~/.ruyi/subagents 新建、编辑和删除用户级清单；工作区 .ruyi/subagents 清单只读。';
+
+  @override
+  String get subagentSystemPromptLabel => '系统提示词';
+
+  @override
+  String get subagentSystemPromptRequired => '系统提示词不能为空';
+
+  @override
+  String get subagentAllowedTools => '允许的工具';
+
+  @override
+  String get subagentReadonlyLabel => '只读模式（仅允许 read、lsp、question 工具）';
+
+  @override
+  String get subagentMaxStepsLabel => 'maxSteps（0–64）';
+
+  @override
+  String get subagentMaxStepsHardHint => '0 表示使用默认步数；硬上限为 64';
+
+  @override
+  String get subagentMaxStepsInvalid => 'maxSteps 必须是 0 到 64 之间的整数';
+
+  @override
+  String get subagentReadonlyToolsError => '只读子代理只能允许 read、lsp、question 工具';
+
+  @override
+  String get teamsTitle => '团队';
+
+  @override
+  String get teamsNewTeam => '新建团队';
+
+  @override
+  String get teamsEmptyTitle => '暂无团队';
+
+  @override
+  String get teamsEmptyHint => '创建团队以跨会话协作、分配任务和发送消息。';
+
+  @override
+  String get teamsSelectHint => '选择一个团队查看任务、消息和成员。';
+
+  @override
+  String get teamsLoadFailed => '加载团队失败';
+
+  @override
+  String get teamsDetailLoadFailed => '加载团队详情失败';
+
+  @override
+  String teamsActionFailed(String error) {
+    return '团队操作失败：$error';
+  }
+
+  @override
+  String get teamsToggleAutoRefresh => '切换自动刷新';
+
+  @override
+  String get teamsTabTasks => '任务';
+
+  @override
+  String get teamsTabMessages => '消息';
+
+  @override
+  String get teamsTabMembers => '成员';
+
+  @override
+  String get teamsFilterAll => '全部';
+
+  @override
+  String get teamsStatusOpen => '待认领';
+
+  @override
+  String get teamsStatusClaimed => '进行中';
+
+  @override
+  String get teamsStatusCompleted => '已完成';
+
+  @override
+  String get teamsStatusFailed => '已失败';
+
+  @override
+  String get teamsNewTask => '新建任务';
+
+  @override
+  String get teamsTaskTitleLabel => '任务标题';
+
+  @override
+  String get teamsDescriptionLabel => '描述（可选）';
+
+  @override
+  String get teamsTaskTitleRequired => '标题不能为空';
+
+  @override
+  String get teamsCreatorLabel => '创建者会话';
+
+  @override
+  String get teamsEmptyTasks => '没有符合筛选条件的任务';
+
+  @override
+  String get teamsClaimAction => '认领';
+
+  @override
+  String get teamsClaimSessionLabel => '认领会话';
+
+  @override
+  String get teamsCompleteAction => '完成';
+
+  @override
+  String get teamsFailAction => '标记失败';
+
+  @override
+  String get teamsSummaryLabel => '总结（可选）';
+
+  @override
+  String get teamsFailReasonLabel => '失败原因（可选）';
+
+  @override
+  String teamsOwnerLabel(String sessionId) {
+    return '负责人：$sessionId';
+  }
+
+  @override
+  String get teamsBroadcast => '广播';
+
+  @override
+  String get teamsMessageHint => '输入消息…';
+
+  @override
+  String get teamsSendAction => '发送';
+
+  @override
+  String get teamsEmptyMessages => '暂无消息';
+
+  @override
+  String get teamsFromLabel => '发送方';
+
+  @override
+  String get teamsToLabel => '接收方';
+
+  @override
+  String get teamsAddMember => '添加成员';
+
+  @override
+  String get teamsSessionIdLabel => '会话 ID';
+
+  @override
+  String get teamsRoleLabel => '角色';
+
+  @override
+  String get teamsSessionIdRequired => '会话 ID 不能为空';
+
+  @override
+  String get teamsMemberAlreadyExists => '该会话已是团队成员';
+
+  @override
+  String get teamsEmptyMembers => '暂无成员';
+
+  @override
+  String teamsMemberCount(int count) {
+    return '$count 位成员';
+  }
+
+  @override
+  String get teamsTeamNameLabel => '团队名称';
+
+  @override
+  String get teamsTeamNameRequired => '团队名称不能为空';
+
+  @override
+  String get teamsOwnerSessionLabel => '所有者会话';
+
+  @override
+  String get planExitApprovalTitle => '批准计划并开始构建';
+
+  @override
+  String get planApprovedNotice => '已批准计划 · 已切换到构建';
 }

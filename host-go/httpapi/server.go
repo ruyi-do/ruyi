@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 
 	"ruyi.local/host/blob"
@@ -172,6 +173,8 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("GET /hooks", s.handleGetHooks)
 	s.mux.HandleFunc("PUT /hooks", s.handlePutHooks)
 	s.mux.HandleFunc("GET /subagents", s.handleListSubagents)
+	s.mux.HandleFunc("PUT /subagents/{id}", s.handleSubagentPut)
+	s.mux.HandleFunc("DELETE /subagents/{id}", s.handleSubagentDelete)
 	s.mux.HandleFunc("GET /sessions/{id}/subagents", s.handleListSessionSubagents)
 	s.mux.HandleFunc("POST /sessions/{id}/subagents/run", s.handleSubagentsRun)
 	s.mux.HandleFunc("GET /teams", s.handleListTeams)
@@ -360,7 +363,8 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/extensions/{id}":             map[string]any{"put": map[string]string{"summary": "Create or update a user extension manifest"}, "delete": map[string]string{"summary": "Delete a user extension manifest"}},
 			"/extensions/{id}/enabled":     map[string]any{"post": map[string]string{"summary": "Enable or disable a user extension manifest"}},
 			"/hooks":                       map[string]any{"get": map[string]string{"summary": "List user lifecycle hook entries from hooks.json"}, "put": map[string]string{"summary": "Validate and replace user lifecycle hook entries in hooks.json"}},
-			"/subagents":                   map[string]any{"get": map[string]string{"summary": "List subagent manifests (host parallel runtime; built-in kernel subagent uses fixed template)"}},
+			"/subagents":                   map[string]any{"get": map[string]string{"summary": "List subagent manifests with editable flag (host parallel runtime; built-in kernel subagent uses fixed template)"}},
+			"/subagents/{id}":              map[string]any{"put": map[string]string{"summary": "Create or update a user subagent manifest"}, "delete": map[string]string{"summary": "Delete a user subagent manifest"}},
 			"/sessions/{id}/subagents":     map[string]any{"get": map[string]string{"summary": "List session subagent runs projected from the event log"}},
 			"/sessions/{id}/subagents/run": map[string]any{"post": map[string]string{"summary": "Run parallel subagents with isolated git worktrees"}},
 			"/teams": map[string]any{
@@ -432,7 +436,7 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
 			"/sessions/{id}/revert/commit":                  map[string]any{"post": map[string]string{"summary": "Commit a staged revert"}},
 			"/sessions/{id}/revert/cancel":                  map[string]any{"post": map[string]string{"summary": "Cancel a staged revert"}},
 			"/sessions/{id}/diff/revert-hunk":               map[string]any{"post": map[string]string{"summary": "Revert a single diff hunk through the host"}},
-			"/sessions/{id}/control":                        map[string]any{"post": map[string]string{"summary": "Apply control input (mode.set, compact, revert, goal.clear, goal.pause, goal.resume)"}},
+			"/sessions/{id}/control":                        map[string]any{"post": map[string]string{"summary": "Apply control input (mode.set, compact, revert, goal.clear, goal.pause, goal.resume, plan.approve)"}},
 			"/sessions/{id}/controls/drain":                 map[string]any{"post": map[string]string{"summary": "Drain pending control inputs"}},
 			"/sessions/{id}/jobs":                           map[string]any{"get": map[string]string{"summary": "List session background jobs"}},
 			"/sessions/{id}/jobs/{jobId}/output":            map[string]any{"get": map[string]string{"summary": "Read background job output slice"}},
@@ -462,6 +466,10 @@ func (s *Server) requireStore(w http.ResponseWriter) bool {
 
 func (s *Server) requireSession(w http.ResponseWriter, sid string) (eventstore.SessionSummary, bool) {
 	if !s.requireStore(w) {
+		return eventstore.SessionSummary{}, false
+	}
+	if strings.HasPrefix(sid, teams.TeamSessionPrefix) {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
 		return eventstore.SessionSummary{}, false
 	}
 	ses, ok, err := s.store.GetSession(sid)

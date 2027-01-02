@@ -64,7 +64,9 @@ Ruyi 会读取并校验 `~/.ruyi/extensions`、`~/.ruyi/subagents` 以及工作�
 - `PUT /extensions/{id}`：安装或替换用户级扩展清单，请求体为扩展清单 JSON。路径 `id` 必须匹配扩展 ID 规则；请求体省略 `id` 时自动补为路径值，提供且不一致时返回 `400 ID_MISMATCH`；校验失败返回 `400 INVALID_EXTENSION_SPEC`（超出硬上限为 `400 HARD_LIMIT_OVERRIDE`）。写入 `$RUYI_HOME/extensions/<id>.json`（文件权限 `0600`，目录权限 `0700`，临时文件 + rename 原子替换）。
 - `POST /extensions/{id}/enabled`：请求体 `{"enabled": true|false}`，更新该用户级扩展的 `enabled` 字段并校验后原子写回；扩展不存在返回 `404 NOT_FOUND`。
 - `DELETE /extensions/{id}`：删除 `$RUYI_HOME/extensions/<id>.json`；不存在返回 `404 NOT_FOUND`。
-- `GET /subagents`：返回通过校验的子代理清单，响应带 `runtimeEnabled: true`、`runtimeStatus: "parallel-runtime"`、`runtimeNotice: "子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板"`。
+- `GET /subagents`：返回通过校验的子代理清单 `subagents`，每项附加 `editable` 布尔值（对应清单解析到 `$RUYI_HOME/subagents` 内直属有效 `.json` 文件时为 `true`，仅来自工作区或其他来源时为 `false`；同 ID 用户目录优先），响应同时带 `runtimeEnabled: true`、`runtimeStatus: "parallel-runtime"`、`runtimeNotice: "子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板"`。
+- `PUT /subagents/{id}`：新建或覆盖用户级子代理清单，仅写入 `$RUYI_HOME/subagents/<id>.json`（文件权限 `0600`，目录权限 `0700`，临时文件 + rename 原子写入，请求体上限 256 KiB）。路径 `id` 非法返回 `400 INVALID_SUBAGENT_ID`；请求体 `id` 为空时补为路径值，不一致返回 `400 ID_MISMATCH`；未通过 `ValidateSubagent` 返回 `400 INVALID_SUBAGENT_SPEC`（`maxSteps` 超出 0..64 为 `400 HARD_LIMIT_OVERRIDE`）。成功返回 `{ok: true, subagent: {..., "editable": true}}`，下一次并行子代理调用即读取到新清单，无需重启宿主。
+- `DELETE /subagents/{id}`：仅删除 `$RUYI_HOME/subagents` 目录直属的对应 `.json` 清单（校验路径 `id`，拒绝跟随指向目录外的符号链接，绝不删除工作区 `.ruyi/subagents` 文件）；用户目录下不存在该清单时返回 `404 NOT_FOUND`，成功返回 `{ok: true}`。
 - `GET /sessions/{id}/subagents`：从会话事件日志（`subagent/started`、`subagent/step`、`subagent/completed`）只读投影本会话的子代理运行状态列表（桌面端右侧边栏 **终端 → 子代理 / Agents** 分段消费）。
 
 安装示例：
@@ -78,4 +80,4 @@ curl -X PUT http://127.0.0.1:<port>/extensions/block-rm \
 
 ## 桌面端
 
-**设置 → 扩展** 可管理用户级扩展清单：查看运行时状态与提示，按 `all` / `hooks` / `skills` / `tools` / `agents` 类型筛选，对当前筛选下可编辑条目执行「全部启用 / 全部禁用」（只读来源会跳过），新增/编辑/删除 `hook` / `skill` / `tool` / `agent` 清单，切换启停，并编辑 `kind` 专属字段、能力列表与 limits。工作区 `.ruyi/extensions` 与内置清单同页只读展示，避免误删工作区文件；同页还只读列出 `GET /subagents` 返回的子代理清单（名称、ID、模型、步数上限、读写模式、工具与系统提示词摘要）及其运行时提示，子代理清单目前仍通过文件维护，暂无桌面新增/编辑/删除入口。插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。
+**设置 → 扩展** 可管理用户级扩展清单：查看运行时状态与提示，按 `all` / `hooks` / `skills` / `tools` / `agents` 类型筛选，对当前筛选下可编辑条目执行「全部启用 / 全部禁用」（只读来源会跳过），新增/编辑/删除 `hook` / `skill` / `tool` / `agent` 清单，切换启停，并编辑 `kind` 专属字段、能力列表与 limits。工作区 `.ruyi/extensions` 与内置清单同页只读展示，避免误删工作区文件；同页子代理区块列出 `GET /subagents` 返回的清单（名称、ID、模型、步数上限、读写模式、工具与系统提示词摘要）及运行时提示，并支持通过「新建子代理」按钮或用户级条目的编辑/删除按钮调用 `PUT/DELETE /subagents/{id}` 维护 `~/.ruyi/subagents` 下的用户清单（表单校验 ID、名称、非空系统提示词、0–64 `maxSteps` 与 `readonly` 工具约束，保存/删除前删除需二次确认，后端错误直接展示在对话框内）；`editable: false` 的工作区清单保持只读并显示「工作区清单只读」标记。插件页顶部提示为「扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板」，与 `GET /extensions`、`GET /subagents` 的运行时状态一致。

@@ -1,6 +1,6 @@
 # Ruyi 能力对标与 90% 覆盖计分卡
 
-更新时间：2027-01-01。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
+更新时间：2027-01-02。数据源：[capability-parity.json](./capability-parity.json)，由 `scripts/capability_parity.py --write` 生成，请修改 JSON 而不是本文件。
 
 **加权覆盖度：97.7%**（107.5 / 110 权重），目标 90%。对标对象：Claude Desktop (Code)、OpenAI Codex、DeepSeek Harness。
 
@@ -26,13 +26,13 @@
 | `loop.batch` | 基础工具循环、只读批处理与多工具结算 | 3 | 已实现 | kernel/runtime.blood; kernel/effects.blood |
 | `loop.recovery` | LLM 错误分类、重试、reasoning 修复与上下文超限自动压缩 | 3 | 已实现 | host-go/adapter/adapter.go; host-go/ehabi/llm.go; kernel/effects.blood |
 | `loop.compact` | 上下文压缩与关键状态保留 | 2 | 已实现 | host-go/ehabi/compact.go 按模型窗口分配摘要输入预算（头尾保留）+ 当前路由模型结构化提示 + 可观测机械兜底；kernel 按真实窗口 token 尾部压缩；runtime/projection 摘要统一 role=user；回归与 live kernel 测试覆盖 |
-| `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 已实现 | kernel plan 工具 + plan/updated 事件（desktop Plan 卡展示步骤状态、explanation 与批准按钮）；plan preset 只读调研；live_kernel_plan_test.go；批准后先写 policy/set=build 再自动续跑 |
+| `loop.plan` | Plan 模式、计划审批与只读调研 | 2 | 已实现 | kernel plan 工具 + plan/updated 事件 + 独立 exit_plan 内核工具（planning_tools.blood：permission.ask 原生审批，批准时宿主 RespondApproval 原子写 policy/set 切 build，内核 policy.get 刷新后在同一回合续跑；非 plan 返回 NOT_IN_PLAN_MODE，拒绝返回 PLAN_APPROVAL_REJECTED 留 plan 改计划）+ 回合结束后宿主 plan.approve control（typed source.kind=plan-approve 内部输入，桌面渲染系统提示）；桌面 Dock 专属审批卡与 Plan 卡互斥保护；live_kernel_exit_plan_test.go + brokers_exit_plan_test.go + plan_approve_control_test.go |
 | `loop.todo` | todo/任务清单工具与持久化 | 2 | 已实现 | kernel/runtime.blood todo tool; protocol/events/catalog.json todo/updated; live_kernel_todo_test.go; desktop EventProjector Plan card |
 | `loop.goal` | 应用内 goal 持久化与自动续跑 | 1 | 已实现 | kernel goal 工具(set/complete/clear) + goal/updated 事件与投影；到 stop 自动续跑(maxRounds 1..20)且每次续跑前重读目标，maxRounds 耗尽后停止续跑并完成回合；桌面目标条提供暂停/恢复/停止入口 + goal.pause/goal.resume/goal.clear control，paused 状态参与续跑判断；live_kernel_goal_test.go 覆盖续跑、中途取消与暂停后恢复，live_kernel_goal_restart_test.go 覆盖 file-backed SQLite 关闭重开后的跨进程状态保留与续跑完成，live_kernel_reliability_test.go 覆盖 maxRounds 耗尽 |
 | `loop.verify` | 编辑后验证门与自检 hook | 2 | 已实现 | host-go/ehabi/verify.go + ruyi.json verifyCommand; kernel/verify.blood 完成前验证门最多2次重试并在耗尽时记录 notice 收尾; live_kernel_verify_test.go + live_kernel_reliability_test.go（连续失败达到上限） |
 | `delegate.subagent` | 只读子代理与上下文隔离委派 | 3 | 已实现 | kernel/runtime.blood subagent tool + run_subagent 子循环（read 只读，write 可写/编辑/patch）; live_kernel_subagent_test.go + live_kernel_subagent_write_test.go + live_kernel_subagent_coverage_test.go（搜索/技能派发、读模式拒绝写入、写模式 patch、plan 拒绝写、maxSteps 耗尽父循环续跑）+ live_kernel_subagent_cancel_test.go（子请求取消传播到父回合并终止而不续跑） |
 | `delegate.writer` | 并行可写子代理与工作树隔离 | 2 | 已实现 | host-go/snapshot/subagent_worktree.go + host-go/ehabi/subagent_parallel.go（并行执行、独立 git worktree/分支、串行合并与失败清理、继承 preset/approval/savedRule；tasks[].agent 解析用户/工作区子代理清单，应用 systemPrompt、allowedTools 双重过滤、model、maxSteps 上限与 readonly 拒绝写）；POST /sessions/{id}/subagents/run + subagent.parallel EHABI 契约；subagent_parallel_test.go（含部分失败隔离、成功兄弟合并与清单运行时）+ subagents_run_test.go |
-| `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 已实现 | host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API；teams_test.go + httpapi/teams_test.go（注：当前仅宿主 REST API 实现，桌面端 UI 暂未接线） |
+| `delegate.teams` | 多代理团队、跨会话消息与任务协调 | 2 | 已实现 | host-go/teams/teams.go 基于追加式 eventstore 的团队/成员/跨会话消息（含接收方审计事件）与原子认领任务板；host-go/httpapi/teams.go 完整 REST API（team_* 内部流已从会话列表/摘要隔离）；桌面左侧 IconRail Teams 面板（clients/desktop/lib/features/teams/，支持团队/成员/消息/任务板与轮询，teams_view_test.dart 7 例覆盖）+ teams_test.go + httpapi/teams_test.go |
 | `jobs.notice` | 后台作业完成通知与输出句柄 | 2 | 已实现 | host-go/ehabi/job_hooks.go; host-go/eventstore/store.go AdmitInputWithSource |
 | `jobs.control` | 模型侧作业轮询、stdin 输入与终止工具 | 2 | 已实现 | kernel/runtime.blood job_output/job_input/job_kill tools; host-go/ehabi/job_control.go shell.exec op=job_*; live_kernel_job_test.go |
 | `parallel.read` | 只读工具并发批处理 | 1 | 已实现 | kernel/effects.blood is_parallel_read_call |
@@ -62,8 +62,8 @@
 | `ctx.cache` | 前缀缓存、token 与成本归因 | 1 | 已实现 | host-go/httpapi/server.go 按实际模型计价；host-go/adapter/adapter.go 与 responses.go 带 prompt_cache_key；host-go/adapter/anthropic.go system + 最近 3 条消息滚动 ephemeral cache_control 断点（总上限 4，单发无 system/工具请求不写入缓存） |
 | `model.deepseek` | DeepSeek 协议、thinking 档位与视觉 | 2 | 已实现 | host-go/adapter; host-go/provider/registry.go |
 | `model.compat` | OpenAI 兼容 provider 与模型发现 | 2 | 已实现 | host-go/adapter /chat/completions; provider discovery 按协议访问 OpenAI/Responses /models（根地址 404 回退 /v1/models）、Anthropic /v1/models（x-api-key + after_id 分页）、Gemini /v1beta/models（x-goog-api-key + pageToken 分页并过滤 generateContent）；provider/registry_test.go 与 httpapi/providers_custom_test.go 覆盖 |
-| `model.anthropic` | 原生 Anthropic Messages API | 1 | 已实现 | host-go/adapter/anthropic.go /v1/messages streaming; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名；自定义 gateway 保存时按 /v1/models 自动发现模型 |
-| `model.responses` | 原生 OpenAI Responses API | 1 | 已实现 | host-go/adapter/responses.go /responses streaming; custom provider protocol=responses; ehabi/protocol_llm_test.go |
+| `model.anthropic` | 原生 Anthropic Messages API | 1 | 已实现 | host-go/adapter/anthropic.go /v1/messages streaming（经本机 Magpie 网关 /v1/messages 真实会话冒烟通过，官方直连待密钥冒烟）; provider.Protocol anthropic; builtin claude-opus-5-6/claude-sonnet-5-6; thinkingFormat anthropic-budget 下发 thinking.budget_tokens，流式捕获 signature 并在开启思考时回放签名 thinking 块；协议级测试覆盖请求/回放/签名；自定义 gateway 保存时按 /v1/models 自动发现模型 |
+| `model.responses` | 原生 OpenAI Responses API | 1 | 已实现 | host-go/adapter/responses.go /responses streaming（经本机 Magpie 网关 /v1/responses 真实会话冒烟通过，官方直连待密钥冒烟）; custom provider protocol=responses; ehabi/protocol_llm_test.go |
 | `model.gemini` | 原生 Gemini API | 1 | 已实现 | host-go/adapter/gemini.go streamGenerateContent SSE; custom provider protocol=gemini; ehabi/protocol_llm_test.go；自定义 gateway 保存时按 /v1beta/models 自动发现并过滤仅支持 generateContent 的模型 |
 | `model.custom` | 自定义 provider 配置与桌面管理界面 | 1 | 已实现 | host-go/provider/custom.go ruyi.json 原子持久化；PUT/DELETE /providers/{id} + POST /providers/test；桌面端 CustomProviderDialog 支持增删改与测试连接；保存时发现的模型写回 ruyi.json，重启后仍可用 |
 | `model.routing` | 多模型路由、fallback 与限流退避 | 1 | 已实现 | host-go/provider/routing.go HealthTracker 熔断与 Retry-After/指数退避；ehabi/llm.go fallback 链切换；GET /providers/health 并在桌面端设置数据诊断展示熔断/路由摘要；provider/routing_test.go + ehabi/llm_routing_test.go + settings_diagnostics_test.dart |
@@ -96,7 +96,7 @@
 | `eval.live` | 在线 LLM 评测、红队与防篡改 | 2 | 已实现 | tests/eval/live; README 在线评测表 |
 | `eval.external` | 公开外部基准（SWE-bench/Terminal-Bench 等） | 2 | 已实现 | tests/eval/external/import_external.py 转换 SWE-bench/Terminal-Bench JSONL 为 live task；24 项 unittest + README |
 | `eval.metrics` | 会话指标、成本、缓存与延迟 | 1 | 已实现 | host-go/httpapi/server.go handleSessionMetrics |
-| `eval.otel` | 实时 OTel/追踪持续上报 | 1 | 已实现 | host-go/httpapi/otel_export.go StartOTelExporter/ExportPendingOTel；ruyi.json otelEndpoint/otelIntervalSeconds/otelHeaders；按完成回合重发完整 OTLP trace；docs/user/features/otel-export.zh.md |
+| `eval.otel` | 实时 OTel/追踪持续上报 | 1 | 已实现 | host-go/httpapi/otel_export.go StartOTelExporter/ExportPendingOTel；ruyi.json otelEndpoint/otelIntervalSeconds/otelHeaders；按完成回合重发完整 OTLP trace；水位持久化至 RUYI_HOME/otel_export_watermarks.json（0600，已修复 cmd/ruyi-host 漏传 OTelWatermarkPath 并附单测）；已在真实官方 OpenTelemetry Collector（Docker）完成接收、重启去重与新回合增量导出冒烟（docs/gates/real-smoke-magpie-mcp-otel.md）；docs/user/features/otel-export.zh.md |
 | `eval.gate` | 对比门禁 compare_bench 与回归基线 | 1 | 已实现 | tests/eval/live/compare_bench.py |
 | `eval.parity` | 能力对标清单与 90% 覆盖计分卡 | 1 | 已实现 | docs/governance/capability-parity.json; scripts/capability_parity.py |
 

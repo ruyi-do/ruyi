@@ -1,0 +1,115 @@
+{
+  "event": {
+    "data": {
+      "text": "Contract sample prompt",
+      "turn": 1
+    },
+    "seq": 0,
+    "time": 1798891116287,
+    "type": "user/message"
+  },
+  "job": {
+    "jobId": "job_dto_1",
+    "kind": "shell",
+    "pgid": 0,
+    "sessionId": "ses_dto_1",
+    "startedAt": 1700000000000,
+    "status": "completed"
+  },
+  "metrics": {
+    "approvalsAsked": 0,
+    "approvalsDecided": 0,
+    "cache": {
+      "cacheReadTokens": 0,
+      "cacheReported": false,
+      "cacheWriteTokens": 0,
+      "hitRate": 0,
+      "inputTokens": 0,
+      "uncachedInputTokens": 0
+    },
+    "compactions": 0,
+    "contextTokens": 0,
+    "cost": {
+      "totalUsd": 0
+    },
+    "errors": 0,
+    "eventCount": 1,
+    "llmDurationMs": 0,
+    "quality": {
+      "steps": 0,
+      "turns": 0
+    },
+    "seriesStartsByReason": {},
+    "seriesStartsTotal": 0,
+    "sessionCount": 1,
+    "sessionId": "ses_dto_1",
+    "steps": 0,
+    "throughput": {
+      "llmDurationMs": 0,
+      "tps": 0
+    },
+    "tokens": {
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "context": 0,
+      "input": 0,
+      "output": 0,
+      "total": 0
+    },
+    "toolResults": 0,
+    "tps": 0,
+    "turns": 0
+  },
+  "model": {
+    "configured": false,
+    "contextLimit": 1000000,
+    "id": "anthropic/claude-opus-5-6",
+    "modelId": "claude-opus-5-6",
+    "name": "Claude Opus 5.6",
+    "outputLimit": 128000,
+    "providerId": "anthropic",
+    "reasoning": true,
+    "toolCall": true,
+    "vision": true
+  },
+  "policy": {
+    "approval": "ask",
+    "policyDigest": "pol.v2:ses_dto_1:-1",
+    "preset": "build",
+    "route": "",
+    "savedRules": []
+  },
+  "provider": {
+    "authOptional": false,
+    "authSource": "none",
+    "baseUrl": "https://api.anthropic.com",
+    "configured": false,
+    "env": [
+      "ANTHROPIC_API_KEY"
+    ],
+    "id": "anthropic",
+    "modelCount": 2,
+    "name": "Anthropic",
+    "protocol": "anthropic",
+    "source": "builtin",
+    "thinkingFormat": "anthropic-budget"
+  },
+  "session": {
+    "createdAt": 1798891116287,
+    "formatVersion": 1,
+    "mode": "real",
+    "sessionId": "ses_dto_1",
+    "updatedAt": 1798891116287,
+    "workspaceRoots": [
+      "/tmp/dto-workspace"
+    ]
+  },
+  "sessionSummary": {
+    "lastSeq": 0,
+    "pendingApprovals": 0,
+    "pendingQuestions": 0,
+    "sessionId": "ses_dto_1",
+    "turnRunning": false,
+    "updatedAt": 1798891116287
+  }
+}

@@ -37,18 +37,33 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       try {
         blobs = await client.requestJson('GET', '/blobs');
       } catch (e, st) {
-        AppLogger.warn('settings.health', '/blobs unavailable', error: e, stackTrace: st);
+        AppLogger.warn(
+          'settings.health',
+          '/blobs unavailable',
+          error: e,
+          stackTrace: st,
+        );
       }
       try {
         summary = await client.requestJson('GET', '/sessions/summary');
       } catch (e, st) {
-        AppLogger.warn('settings.health', '/sessions/summary unavailable', error: e, stackTrace: st);
+        AppLogger.warn(
+          'settings.health',
+          '/sessions/summary unavailable',
+          error: e,
+          stackTrace: st,
+        );
       }
       Map<String, dynamic>? providerHealth;
       try {
         providerHealth = await client.providersHealth();
       } catch (e, st) {
-        AppLogger.warn('settings.health', '/providers/health unavailable', error: e, stackTrace: st);
+        AppLogger.warn(
+          'settings.health',
+          '/providers/health unavailable',
+          error: e,
+          stackTrace: st,
+        );
       }
       if (!mounted) return;
       final blobList = blobs['blobs'];
@@ -81,7 +96,9 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
         _statusOk = true;
         _summary = context.l10n.settingsHealthSummary(
           '${health['version'] ?? '?'}',
-          kernelOk ? context.l10n.settingsKernelOk : context.l10n.settingsKernelMissing,
+          kernelOk
+              ? context.l10n.settingsKernelOk
+              : context.l10n.settingsKernelMissing,
           '$sessionsCount',
           '$blobCount',
           capSuffix,
@@ -111,16 +128,20 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
     if (!ok || !mounted) return;
     setState(() => _busy = true);
     try {
-      final res = await sl<RuyiApiClientManager>()
-          .requireClient()
-          .requestJson('POST', '/blobs/gc', body: <String, dynamic>{'dryRun': false});
+      final res = await sl<RuyiApiClientManager>().requireClient().requestJson(
+        'POST',
+        '/blobs/gc',
+        body: <String, dynamic>{'dryRun': false},
+      );
       if (!mounted) return;
       final deleted = res['deleted'];
       final count = deleted is List ? deleted.length : 0;
       setState(() {
         _busy = false;
         _statusOk = true;
-        _status = context.l10n.settingsdlgDeletedUnusedCacheFiles((count).toString());
+        _status = context.l10n.settingsdlgDeletedUnusedCacheFiles(
+          (count).toString(),
+        );
       });
     } catch (e) {
       if (!mounted) return;
@@ -137,7 +158,9 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
     String healthLine = '';
     if (sl.isRegistered<RuyiApiClientManager>()) {
       try {
-        final health = await sl<RuyiApiClientManager>().requireClient().health();
+        final health = await sl<RuyiApiClientManager>()
+            .requireClient()
+            .health();
         healthLine = 'health=$health';
       } catch (e) {
         healthLine = 'healthError=$e';
@@ -151,7 +174,26 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       if (_providerSummary != null) 'providers=$_providerSummary',
       if (_summary != null) 'summary=$_summary',
     ].join('\n');
-    await Clipboard.setData(ClipboardData(text: text));
+    final sections = <String>[text];
+    if (sl.isRegistered<HostDaemonManager>()) {
+      final daemonDiag = sl<HostDaemonManager>().getDiagnostics();
+      final tail = daemonDiag['logTail'];
+      if (tail is List && tail.isNotEmpty) {
+        final hostLines = tail
+            .map(
+              (e) => AppLogger.redactSecrets(
+                HostDaemonManager.redactLogLine('$e'),
+              ),
+            )
+            .join('\n');
+        sections.add('--- ruyi-host log tail ---\n$hostLines');
+      }
+    }
+    final appLogs = AppLogger.dump(maxLines: 80);
+    if (appLogs.isNotEmpty) {
+      sections.add('--- desktop app logs (last 80) ---\n$appLogs');
+    }
+    await Clipboard.setData(ClipboardData(text: sections.join('\n\n')));
     if (!mounted) return;
     RuyiToast.show(
       context,
@@ -175,7 +217,6 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
               Text(
                 l10n.dataManagement,
                 style: RuyiTextStyles.body.copyWith(
-                  
                   fontWeight: FontWeight.w500,
                   color: palette.textPrimary,
                 ),
@@ -183,7 +224,9 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
               const SizedBox(height: 2),
               Text(
                 _summary ?? '~/.ruyi',
-                style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
+                style: RuyiTextStyles.caption.copyWith(
+                  color: palette.textMuted,
+                ),
               ),
               if (_providerSummary != null) ...[
                 const SizedBox(height: 4),
@@ -204,7 +247,10 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     onPressed: _busy ? null : _refreshStatus,
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
                     ),
                     child: Text(
                       context.l10n.settingsdlgRunHealthCheck,
@@ -215,7 +261,10 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     onPressed: _busy ? null : _gcBlobs,
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
                     ),
                     child: Text(
                       l10n.clearUnusedBlobs,
@@ -226,7 +275,10 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                     onPressed: _busy ? null : _copyDiagnostics,
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
                     ),
                     child: Text(
                       context.l10n.settingsdlgCopyDiagnostics,
@@ -244,7 +296,6 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
             child: Text(
               _status!,
               style: RuyiTextStyles.caption.copyWith(
-                
                 color: _statusOk ? palette.success : palette.error,
               ),
             ),
@@ -286,7 +337,9 @@ String _formatProviderHealthSummary(
       routingParts.add('fallbacks ${fallbacks.length}');
     }
   }
-  final degraded = entries.where((e) => '${e['state'] ?? ''}' != 'closed').toList();
+  final degraded = entries
+      .where((e) => '${e['state'] ?? ''}' != 'closed')
+      .toList();
   final detail = <String>[];
   final shown = degraded.isNotEmpty ? degraded : entries;
   for (final entry in shown.take(3)) {
@@ -303,8 +356,11 @@ String _formatProviderHealthSummary(
   final healthPart = entries.isEmpty
       ? context.l10n.settingsdlgNoFailuresRecorded
       : degraded.isEmpty
-          ? context.l10n.settingsdlgAllTrackedHealthy((entries.length).toString())
-          : context.l10n.settingsdlgDegraded((degraded.length).toString(), (entries.length).toString());
+      ? context.l10n.settingsdlgAllTrackedHealthy((entries.length).toString())
+      : context.l10n.settingsdlgDegraded(
+          (degraded.length).toString(),
+          (entries.length).toString(),
+        );
   final labels = <String>[
     context.l10n.settingsdlgProviders,
     healthPart,
@@ -313,4 +369,3 @@ String _formatProviderHealthSummary(
   ];
   return labels.join(' · ');
 }
-

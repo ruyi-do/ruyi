@@ -13,6 +13,7 @@ import (
 	"ruyi.local/host/eventstore"
 	"ruyi.local/host/extensions"
 	"ruyi.local/host/provider"
+	"ruyi.local/host/teams"
 )
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +26,14 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+	filtered := make([]eventstore.SessionSummary, 0, len(sessions))
+	for _, ses := range sessions {
+		if strings.HasPrefix(ses.SessionID, teams.TeamSessionPrefix) {
+			continue
+		}
+		filtered = append(filtered, ses)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": filtered})
 }
 
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +118,12 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	if !s.requireStore(w) {
 		return
 	}
-	ses, ok, err := s.store.GetSession(r.PathValue("id"))
+	sid := r.PathValue("id")
+	if strings.HasPrefix(sid, teams.TeamSessionPrefix) {
+		writeError(w, http.StatusNotFound, "SESSION_NOT_FOUND", "unknown session")
+		return
+	}
+	ses, ok, err := s.store.GetSession(sid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
 		return
@@ -739,8 +752,13 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Control != "mode.set" && body.Control != "compact" && body.Control != "revert" &&
-		body.Control != "goal.clear" && body.Control != "goal.pause" && body.Control != "goal.resume" {
-		writeError(w, http.StatusBadRequest, "UNKNOWN_CONTROL", "supported controls: mode.set, compact, revert, goal.clear, goal.pause, goal.resume")
+		body.Control != "goal.clear" && body.Control != "goal.pause" && body.Control != "goal.resume" &&
+		body.Control != "plan.approve" {
+		writeError(w, http.StatusBadRequest, "UNKNOWN_CONTROL", "supported controls: mode.set, compact, revert, goal.clear, goal.pause, goal.resume, plan.approve")
+		return
+	}
+	if body.Control == "plan.approve" {
+		s.handlePlanApproveControl(w, r.Context(), ses)
 		return
 	}
 	if body.Control == "mode.set" {
@@ -845,5 +863,66 @@ func (s *Server) handleSessionControl(w http.ResponseWriter, r *http.Request) {
 		"control":   body.Control,
 		"cleared":   cleared,
 		"paused":    paused,
+	})
+}
+
+const planApproveContinuationText = "Plan approved. Policy preset is now build. Implement the approved plan above now, keep plan and todo progress updated as you go, and verify the result before finishing. If you hit a blocker, report the exact blocker instead of stopping silently."
+
+// handlePlanApproveControl atomically switches a plan-preset session to build and
+// enqueues a typed internal continuation input (source.kind=plan-approve) for the
+// model to execute the plan without forging a plain user prompt.
+func (s *Server) handlePlanApproveControl(w http.ResponseWriter, _ context.Context, ses eventstore.SessionSummary) {
+	if !s.kernelAvailable() {
+		writeError(w, http.StatusServiceUnavailable, "KERNEL_UNAVAILABLE", "kernel binary is not configured or unavailable; plan was not approved")
+		return
+	}
+	roots := ses.WorkspaceRoots
+	if len(roots) == 0 {
+		roots = s.defaultRoots
+	}
+	_, preset, _, _ := ehabi.FoldPolicy(s.store, ses.SessionID, roots)
+	if preset != "plan" {
+		writeError(w, http.StatusConflict, "NOT_IN_PLAN_MODE", "plan.approve requires current preset to be plan")
+		return
+	}
+	if s.sessions != nil {
+		if live := s.sessions.GetServer(ses.SessionID); live != nil {
+			for _, p := range live.ListPendingApprovals() {
+				if p.ToolName == "exit_plan" {
+					writeError(w, http.StatusConflict, "PLAN_APPROVAL_PENDING", "exit_plan approval is already pending; respond to the pending approval card")
+					return
+				}
+			}
+		}
+	}
+	if s.sessions != nil && !s.sessions.IsLive(ses.SessionID) {
+		if err := s.sessions.StartSession(context.Background(), ses.SessionID, roots, ""); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "KERNEL_UNAVAILABLE", err.Error())
+			return
+		}
+	}
+	if _, err := s.store.Append(ses.SessionID, []eventstore.EventInput{{
+		Type: "policy/set", Data: map[string]string{"key": "preset", "value": "build"},
+	}}); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	in, dup, err := s.store.AdmitInputWithSource(
+		ses.SessionID, "queue", "prompt", "",
+		map[string]any{"text": planApproveContinuationText},
+		map[string]any{"kind": "plan-approve"},
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", err.Error())
+		return
+	}
+	digest, newPreset, _, _ := ehabi.FoldPolicy(s.store, ses.SessionID, roots)
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":           true,
+		"inputId":      in.InputID,
+		"duplicate":    dup,
+		"control":      "plan.approve",
+		"preset":       newPreset,
+		"policyDigest": digest,
 	})
 }

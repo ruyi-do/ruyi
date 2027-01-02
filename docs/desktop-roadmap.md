@@ -62,7 +62,7 @@ clients/desktop/                     # 无状态 Flutter Desktop 客户端（Fea
 | :--- | :--- | :--- |
 | **1. 三层孤儿进程与 DB 冲突** | Flutter 强退/崩溃时来不及发 `SIGTERM`，`ruyi-host`、`ruyi_kernel` 与后台 Job 滞留并占用 `sessions.db` 或端口 | `ruyi-host` 增加父进程失联退出机制（stdin pipe EOF / watchdog），并引入单实例发现/锁文件优先复用已有宿主 |
 | **2. macOS Hardened Runtime 签名与 TCC 权限** | 关闭 `app-sandbox` 后，内嵌 `ruyi-host` 与 Blood 编译的 `ruyi_kernel` 需独立签名；`~/Desktop`、`~/Documents` 访问受 TCC 归责 | Phase 1 即用已签名 Release `.app` 实测 `sandbox-exec` 嵌套执行及 TCC 目录权限，配置必要 `Info.plist` 权限说明 |
-| **3. `host-go` 三个接口断点** | ① [`host-go/provider/registry.go`](../host-go/provider/registry.go) 启动后不重读 `auth.json`；② 缺 Snapshot Unified Diff 接口；③ 缺多会话全局状态摘要流 | 在 `host-go` 补齐：`POST /providers/reload`（带锁热加载）、`GET /sessions/{id}/snapshots/diff`、轻量全局状态或轮询 |
+| **3. `host-go` 三个接口断点（已关闭）** | 原评估的 `auth.json` 热重载、Snapshot Diff、多会话全局摘要三项断点 | 均已实现并接入桌面：`POST /providers/reload`、`GET /sessions/{id}/snapshots/diff`、`GET /sessions/summary` 与 `GET /sessions/summary/stream`（2027-01-02 核对 [server.go](../host-go/httpapi/server.go)） |
 | **4. 高频 SSE 流式重绘与选区断裂** | 每条 delta 全量重算 Markdown 导致掉帧；`ListView.builder` 回收节点导致长文本 `SelectionArea` 选区被截断 | 16–33ms 帧级批处理合并 delta；已结束 Turn 缓存冻结；长对话提供单条/代码块快捷复制并实测滚动锚定 |
 | **5. Dart/TS 模型漂移** | `protocol/` 变更时 Dart DTO 编译期无法自动感知 | 在测试中用 `protocol/` 黄金 JSON 向量与 `GET /openapi.json` 校验 Dart 反序列化 |
 | **6. 社区桌面插件碎片化** | 第三方桌面插件易随 Flutter/Xcode 升级失效 | 坚持“极简插件”原则：优先官方包 + 自维护几十行 Swift `MethodChannel` |
@@ -70,6 +70,8 @@ clients/desktop/                     # 无状态 Flutter Desktop 客户端（Fea
 ---
 
 ## 五、分阶段实施路线
+
+> **状态更新（2027-01-02）**：下文 Phase 1–3 的 Go Host 补强与桌面主体能力均已落地（含 xterm 终端、Diff/Revert、Provider 向导、Teams 面板与子代理清单 CRUD）。尚未关闭的治理项以 [未完成项清单](./governance/remaining-work.md) 为唯一权威来源，路线图历史任务条目保留作设计背景。
 
 ### Phase 1：宿主补齐与 Flutter macOS 骨架（可运行最小验证）
 - **Go Host 补强**：

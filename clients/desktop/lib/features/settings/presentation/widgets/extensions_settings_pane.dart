@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/theme/ruyi_theme.dart';
+import '../../../../core/utils/error_mapper.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 
@@ -43,6 +46,40 @@ const List<String> kExtensionHookEvents = <String>[
 
 bool _extensionHookEventUsesTools(String event) =>
     event == 'preTool' || event == 'postTool';
+
+const List<String> kSubagentToolNames = <String>[
+  'read',
+  'write',
+  'edit',
+  'patch',
+  'shell',
+  'lsp',
+  'question',
+];
+
+const Set<String> kSubagentReadonlyTools = <String>{'read', 'lsp', 'question'};
+
+final RegExp _subagentIdPattern = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$');
+
+String _subagentErrorMessage(Object error) {
+  if (error is RuyiApiException) {
+    try {
+      final decoded = jsonDecode(error.body);
+      if (decoded is Map) {
+        final err = decoded['error'];
+        if (err is Map && err['message'] is String) {
+          return err['message'] as String;
+        }
+        if (decoded['message'] is String) {
+          return decoded['message'] as String;
+        }
+      }
+    } on FormatException {
+      // Fall back to the shared error mapper below.
+    }
+  }
+  return humanizeError(error);
+}
 
 class ExtensionConfigEntry {
   const ExtensionConfigEntry({
@@ -182,6 +219,7 @@ class SubagentManifestEntry {
     this.readonly = false,
     this.systemPrompt = '',
     this.allowedTools = const <String>[],
+    this.editable = false,
   });
 
   final String id;
@@ -192,6 +230,7 @@ class SubagentManifestEntry {
   final bool readonly;
   final String systemPrompt;
   final List<String> allowedTools;
+  final bool editable;
 
   factory SubagentManifestEntry.fromJson(Map<String, dynamic> json) {
     String stringValue(Object? value) => value is String ? value : '';
@@ -207,7 +246,21 @@ class SubagentManifestEntry {
       allowedTools: rawTools is List
           ? rawTools.map((entry) => entry.toString()).toList(growable: false)
           : const <String>[],
+      editable: json['editable'] == true,
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'name': name,
+      if (description.isNotEmpty) 'description': description,
+      if (model.isNotEmpty) 'model': model,
+      'maxSteps': maxSteps,
+      'readonly': readonly,
+      'systemPrompt': systemPrompt,
+      if (allowedTools.isNotEmpty) 'allowedTools': allowedTools,
+    };
   }
 }
 
@@ -397,8 +450,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
     setState(() {
       if (updatedById.isNotEmpty) {
         _extensions = [
-          for (final current in _extensions)
-            updatedById[current.id] ?? current,
+          for (final current in _extensions) updatedById[current.id] ?? current,
         ];
       }
       _saving = false;
@@ -460,7 +512,9 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
     final ok = await showRuyiConfirmDialog(
       context,
       title: context.l10n.extDeleteExtension,
-      message: context.l10n.extThisRemovesRuyiExtensionsJson((entry.id).toString()),
+      message: context.l10n.extThisRemovesRuyiExtensionsJson(
+        (entry.id).toString(),
+      ),
       confirmLabel: context.l10n.deleteAction,
       danger: true,
     );
@@ -485,6 +539,115 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _editSubagent({SubagentManifestEntry? existing}) async {
+    final client = _currentClient();
+    if (client == null || _saving) return;
+    final result = await showDialog<SubagentManifestEntry>(
+      context: context,
+      builder: (_) => _SubagentEditorDialog(existing: existing, client: client),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      final next = List<SubagentManifestEntry>.of(_subagents);
+      final index = next.indexWhere((item) => item.id == result.id);
+      if (index >= 0) {
+        next[index] = result;
+      } else {
+        next.add(result);
+      }
+      next.sort((a, b) => a.id.compareTo(b.id));
+      _subagents = next;
+    });
+    await _refreshSubagents();
+    if (!mounted) return;
+    RuyiToast.show(
+      context,
+      context.l10n.subagentSaved,
+      kind: RuyiToastKind.success,
+    );
+  }
+
+  Future<void> _deleteSubagent(SubagentManifestEntry entry) async {
+    if (!entry.editable) return;
+    final ok = await showRuyiConfirmDialog(
+      context,
+      title: context.l10n.subagentDeleteTitle,
+      message: context.l10n.subagentDeleteConfirm(
+        (entry.name.isEmpty ? entry.id : entry.name).toString(),
+      ),
+      confirmLabel: context.l10n.deleteAction,
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    final client = _currentClient();
+    if (client == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await client.requestJson(
+        'DELETE',
+        '/subagents/${Uri.encodeComponent(entry.id)}',
+      );
+      if (!mounted) return;
+      setState(() {
+        _subagents = _subagents
+            .where((item) => item.id != entry.id)
+            .toList(growable: false);
+      });
+      await _refreshSubagents(removedId: entry.id);
+      if (!mounted) return;
+      RuyiToast.show(
+        context,
+        context.l10n.subagentDeleted,
+        kind: RuyiToastKind.success,
+      );
+    } catch (e) {
+      if (mounted) {
+        RuyiToast.show(
+          context,
+          _subagentErrorMessage(e),
+          kind: RuyiToastKind.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _refreshSubagents({String? removedId}) async {
+    final client = _currentClient();
+    if (client == null) return;
+    try {
+      final subRes = await client.requestJson('GET', '/subagents');
+      if (!mounted) return;
+      final rawSubagents = subRes['subagents'];
+      if (rawSubagents is! List) return;
+      final subagents = rawSubagents
+          .whereType<Map<Object?, Object?>>()
+          .map(
+            (e) => SubagentManifestEntry.fromJson(
+              e.map((k, v) => MapEntry(k.toString(), v)),
+            ),
+          )
+          .where((entry) => entry.id.isNotEmpty)
+          .toList(growable: false);
+      setState(() {
+        _subagents = subagents;
+        _subagentError = null;
+        _subagentRuntimeEnabled = subRes['runtimeEnabled'] == true;
+        _subagentRuntimeNotice = subRes['runtimeNotice'] is String
+            ? subRes['runtimeNotice'] as String
+            : '';
+      });
+    } catch (_) {
+      if (!mounted || removedId == null) return;
+      setState(() {
+        _subagents = _subagents
+            .where((item) => item.id != removedId)
+            .toList(growable: false);
+      });
     }
   }
 
@@ -564,10 +727,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                     size: 14,
                     color: palette.textPrimary,
                   ),
-                  label: Text(
-                    context.l10n.retry,
-                    style: RuyiTextStyles.label,
-                  ),
+                  label: Text(context.l10n.retry, style: RuyiTextStyles.label),
                 ),
               ],
             ),
@@ -665,7 +825,8 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
             const SizedBox(width: 4),
             OutlinedButton(
               key: const ValueKey('ext-enable-all'),
-              onPressed: _saving ||
+              onPressed:
+                  _saving ||
                       _filteredExtensions.every(
                         (entry) => !entry.editable || entry.enabled,
                       )
@@ -682,7 +843,8 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
             ),
             OutlinedButton(
               key: const ValueKey('ext-disable-all'),
-              onPressed: _saving ||
+              onPressed:
+                  _saving ||
                       _filteredExtensions.every(
                         (entry) => !entry.editable || !entry.enabled,
                       )
@@ -764,16 +926,35 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
             ],
           ),
         const SizedBox(height: 24),
-        Text(
-          context.l10n.extSubagentManifests,
-          style: RuyiTextStyles.body.copyWith(
-            fontWeight: FontWeight.w600,
-            color: palette.textPrimary,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                context.l10n.extSubagentManifests,
+                style: RuyiTextStyles.body.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+            FilledButton.icon(
+              key: const ValueKey('subagent-create-button'),
+              onPressed: _saving ? null : () => _editSubagent(),
+              icon: HugeIcon(
+                icon: RuyiIcons.add,
+                size: 15,
+                color: Theme.of(context).colorScheme.onPrimary,
+              ),
+              label: Text(
+                context.l10n.subagentCreateTitle,
+                style: RuyiTextStyles.label,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 4),
         Text(
-          context.l10n.extReadOnlyListOfRuyi,
+          context.l10n.subagentManageHint,
           style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
         ),
         if (_subagentRuntimeNotice.isNotEmpty) ...[
@@ -859,7 +1040,13 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
             palette: palette,
             children: [
               for (final entry in _subagents)
-                _SubagentRow(palette: palette, entry: entry),
+                _SubagentRow(
+                  palette: palette,
+                  entry: entry,
+                  busy: _saving,
+                  onEdit: () => _editSubagent(existing: entry),
+                  onDelete: () => _deleteSubagent(entry),
+                ),
             ],
           ),
       ],
@@ -1094,10 +1281,19 @@ class _ExtensionPill extends StatelessWidget {
 }
 
 class _SubagentRow extends StatelessWidget {
-  const _SubagentRow({required this.palette, required this.entry});
+  const _SubagentRow({
+    required this.palette,
+    required this.entry,
+    required this.busy,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final RuyiPalette palette;
   final SubagentManifestEntry entry;
+  final bool busy;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1185,6 +1381,11 @@ class _SubagentRow extends StatelessWidget {
                   children: [
                     _ExtensionPill(palette: palette, label: stepsLabel),
                     _ExtensionPill(palette: palette, label: toolsLabel),
+                    if (!entry.editable)
+                      _ExtensionPill(
+                        palette: palette,
+                        label: context.l10n.subagentWorkspaceReadOnly,
+                      ),
                   ],
                 ),
                 if (entry.systemPrompt.isNotEmpty) ...[
@@ -1201,6 +1402,29 @@ class _SubagentRow extends StatelessWidget {
               ],
             ),
           ),
+          if (entry.editable) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              key: ValueKey('subagent-edit-${entry.id}'),
+              tooltip: context.l10n.subagentEditTitle,
+              onPressed: busy ? null : onEdit,
+              icon: HugeIcon(
+                icon: RuyiIcons.edit,
+                size: 15,
+                color: palette.textSecondary,
+              ),
+            ),
+            IconButton(
+              key: ValueKey('subagent-delete-${entry.id}'),
+              tooltip: context.l10n.subagentDeleteTitle,
+              onPressed: busy ? null : onDelete,
+              icon: HugeIcon(
+                icon: RuyiIcons.delete,
+                size: 15,
+                color: palette.textSecondary,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -1359,9 +1583,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
     final showCapabilities = _kind == 'tool' || _kind == 'agent';
     return AlertDialog(
       title: Text(
-        editing
-            ? context.l10n.extEditExtension
-            : context.l10n.extAddExtension,
+        editing ? context.l10n.extEditExtension : context.l10n.extAddExtension,
       ),
       content: SizedBox(
         width: 560,
@@ -1485,39 +1707,27 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                   items: [
                     DropdownMenuItem(
                       value: 'preTool',
-                      child: Text(
-                        context.l10n.extPretoolBeforeTool,
-                      ),
+                      child: Text(context.l10n.extPretoolBeforeTool),
                     ),
                     DropdownMenuItem(
                       value: 'postTool',
-                      child: Text(
-                        context.l10n.extPosttoolAfterTool,
-                      ),
+                      child: Text(context.l10n.extPosttoolAfterTool),
                     ),
                     DropdownMenuItem(
                       value: 'userPromptSubmit',
-                      child: Text(
-                        context.l10n.extUserpromptsubmitBeforePrompt,
-                      ),
+                      child: Text(context.l10n.extUserpromptsubmitBeforePrompt),
                     ),
                     DropdownMenuItem(
                       value: 'stop',
-                      child: Text(
-                        context.l10n.extStopAfterTurn,
-                      ),
+                      child: Text(context.l10n.extStopAfterTurn),
                     ),
                     DropdownMenuItem(
                       value: 'preLLM',
-                      child: Text(
-                        context.l10n.extPrellmBeforeModelCall,
-                      ),
+                      child: Text(context.l10n.extPrellmBeforeModelCall),
                     ),
                     DropdownMenuItem(
                       value: 'postLLM',
-                      child: Text(
-                        context.l10n.extPostllmAfterModelCall,
-                      ),
+                      child: Text(context.l10n.extPostllmAfterModelCall),
                     ),
                   ],
                   onChanged: (value) {
@@ -1666,6 +1876,305 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
           child: Text(context.l10n.cancel),
         ),
         FilledButton(onPressed: _save, child: Text(context.l10n.saveAction)),
+      ],
+    );
+  }
+}
+
+class _SubagentEditorDialog extends StatefulWidget {
+  const _SubagentEditorDialog({required this.client, this.existing});
+
+  final RuyiApiClient client;
+  final SubagentManifestEntry? existing;
+
+  @override
+  State<_SubagentEditorDialog> createState() => _SubagentEditorDialogState();
+}
+
+class _SubagentEditorDialogState extends State<_SubagentEditorDialog> {
+  late final TextEditingController _idCtrl = TextEditingController(
+    text: widget.existing?.id ?? '',
+  );
+  late final TextEditingController _nameCtrl = TextEditingController(
+    text: widget.existing?.name ?? '',
+  );
+  late final TextEditingController _descriptionCtrl = TextEditingController(
+    text: widget.existing?.description ?? '',
+  );
+  late final TextEditingController _modelCtrl = TextEditingController(
+    text: widget.existing?.model ?? '',
+  );
+  late final TextEditingController _maxStepsCtrl = TextEditingController(
+    text: '${widget.existing?.maxSteps ?? 0}',
+  );
+  late final TextEditingController _systemPromptCtrl = TextEditingController(
+    text: widget.existing?.systemPrompt ?? '',
+  );
+  late bool _readonly = widget.existing?.readonly ?? false;
+  late final Set<String> _tools = Set<String>.of(
+    widget.existing?.allowedTools ?? const <String>[],
+  );
+  bool _submitting = false;
+  String? _formError;
+
+  @override
+  void dispose() {
+    _idCtrl.dispose();
+    _nameCtrl.dispose();
+    _descriptionCtrl.dispose();
+    _modelCtrl.dispose();
+    _maxStepsCtrl.dispose();
+    _systemPromptCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final id = _idCtrl.text.trim();
+    final name = _nameCtrl.text.trim();
+    final systemPrompt = _systemPromptCtrl.text.trim();
+    final maxStepsRaw = _maxStepsCtrl.text.trim();
+    final maxSteps = maxStepsRaw.isEmpty ? 0 : int.tryParse(maxStepsRaw);
+
+    if (!_subagentIdPattern.hasMatch(id)) {
+      setState(() => _formError = context.l10n.extIdMustMatchAZa);
+      return;
+    }
+    if (name.isEmpty) {
+      setState(() => _formError = context.l10n.extNameMustNotBeEmpty);
+      return;
+    }
+    if (systemPrompt.isEmpty) {
+      setState(() => _formError = context.l10n.subagentSystemPromptRequired);
+      return;
+    }
+    if (maxSteps == null || maxSteps < 0 || maxSteps > 64) {
+      setState(() => _formError = context.l10n.subagentMaxStepsInvalid);
+      return;
+    }
+    if (_readonly &&
+        _tools.any((tool) => !kSubagentReadonlyTools.contains(tool))) {
+      setState(() => _formError = context.l10n.subagentReadonlyToolsError);
+      return;
+    }
+
+    final entry = SubagentManifestEntry(
+      id: id,
+      name: name,
+      description: _descriptionCtrl.text.trim(),
+      model: _modelCtrl.text.trim(),
+      maxSteps: maxSteps,
+      readonly: _readonly,
+      systemPrompt: systemPrompt,
+      allowedTools: kSubagentToolNames
+          .where(_tools.contains)
+          .toList(growable: false),
+      editable: true,
+    );
+
+    setState(() {
+      _submitting = true;
+      _formError = null;
+    });
+    try {
+      final res = await widget.client.requestJson(
+        'PUT',
+        '/subagents/${Uri.encodeComponent(entry.id)}',
+        body: entry.toJson(),
+      );
+      final raw = res['subagent'];
+      final saved = raw is Map
+          ? SubagentManifestEntry.fromJson(
+              raw.map((k, v) => MapEntry(k.toString(), v)),
+            )
+          : entry;
+      if (!mounted) return;
+      Navigator.of(context).pop(saved);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _formError = _subagentErrorMessage(e));
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final editing = widget.existing != null;
+    return AlertDialog(
+      title: Text(
+        editing
+            ? context.l10n.subagentEditTitle
+            : context.l10n.subagentCreateTitle,
+      ),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('subagent-field-id'),
+                      controller: _idCtrl,
+                      enabled: !editing,
+                      decoration: InputDecoration(
+                        labelText: context.l10n.extId,
+                        hintText: 'code-reviewer',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('subagent-field-name'),
+                      controller: _nameCtrl,
+                      decoration: InputDecoration(
+                        labelText: context.l10n.extName,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('subagent-field-description'),
+                controller: _descriptionCtrl,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: context.l10n.skillDescLabel,
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('subagent-field-model'),
+                      controller: _modelCtrl,
+                      decoration: InputDecoration(
+                        labelText: context.l10n.newSessionDlgModel,
+                        hintText: context.l10n.extDefaultModel,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('subagent-field-maxSteps'),
+                      controller: _maxStepsCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'^\d*')),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: context.l10n.subagentMaxStepsLabel,
+                        helperText: context.l10n.subagentMaxStepsHardHint,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                key: const ValueKey('subagent-field-readonly'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  context.l10n.subagentReadonlyLabel,
+                  style: RuyiTextStyles.label.copyWith(
+                    color: palette.textPrimary,
+                  ),
+                ),
+                value: _readonly,
+                onChanged: (value) => setState(() {
+                  _readonly = value;
+                  if (value) {
+                    _tools.removeWhere(
+                      (tool) => !kSubagentReadonlyTools.contains(tool),
+                    );
+                  }
+                  _formError = null;
+                }),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                context.l10n.subagentAllowedTools,
+                style: RuyiTextStyles.caption.copyWith(
+                  color: palette.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final tool in kSubagentToolNames)
+                    FilterChip(
+                      key: ValueKey('subagent-tool-$tool'),
+                      label: Text(tool),
+                      selected: _tools.contains(tool),
+                      visualDensity: VisualDensity.compact,
+                      onSelected:
+                          _readonly && !kSubagentReadonlyTools.contains(tool)
+                          ? null
+                          : (selected) {
+                              setState(() {
+                                if (selected) {
+                                  _tools.add(tool);
+                                } else {
+                                  _tools.remove(tool);
+                                }
+                                _formError = null;
+                              });
+                            },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('subagent-field-systemPrompt'),
+                controller: _systemPromptCtrl,
+                minLines: 3,
+                maxLines: 6,
+                decoration: InputDecoration(
+                  labelText: context.l10n.subagentSystemPromptLabel,
+                  alignLabelWithHint: true,
+                ),
+              ),
+              if (_formError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _formError!,
+                  key: const ValueKey('subagent-form-error'),
+                  style: RuyiTextStyles.caption.copyWith(color: palette.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: Text(context.l10n.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('subagent-editor-save'),
+          onPressed: _submitting ? null : _save,
+          child: Text(context.l10n.saveAction),
+        ),
       ],
     );
   }

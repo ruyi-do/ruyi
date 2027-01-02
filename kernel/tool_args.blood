@@ -140,6 +140,11 @@ struct PlanArgs {
 }
 
 @derive(std.Json)
+struct ExitPlanArgs {
+    summary: Option<str>
+}
+
+@derive(std.Json)
 struct GoalArgs {
     action: str
     text: Option<str>

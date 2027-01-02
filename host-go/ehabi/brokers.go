@@ -273,6 +273,13 @@ func (s *Server) RespondApproval(approvalID, decision string, savedRule *SavedRu
 		outcome = "cancelled"
 	}
 
+	// Check preset before taking s.mu because foldedPolicy acquires s.mu itself.
+	wasPlanPreset := false
+	if decision == "allow" && s.store != nil && s.sessionID != "" {
+		_, preset, _, _ := s.foldedPolicy(s.sessionID)
+		wasPlanPreset = preset == "plan"
+	}
+
 	// Hold s.mu through claim+audit append so exactly one responder can resolve an entry
 	// and the approval/decided pair is never written twice or lost.
 	s.mu.Lock()
@@ -303,6 +310,14 @@ func (s *Server) RespondApproval(approvalID, decision string, savedRule *SavedRu
 		decidedData["savedRule"] = appliedRule
 	}
 	events := []eventstore.EventInput{{Type: "approval/decided", Data: decidedData}}
+	if decision == "allow" && entry.info.ToolName == "exit_plan" && wasPlanPreset {
+		// ExitPlanMode primitive: approving exit_plan commits the host-owned preset
+		// transition in the same atomic batch as approval/decided so policyDigest and
+		// subsequent kernel capability tokens immediately observe preset=build.
+		events = append(events, eventstore.EventInput{
+			Type: "policy/set", Data: map[string]string{"key": "preset", "value": "build"},
+		})
+	}
 	if appliedRule != nil {
 		events = append(events, eventstore.EventInput{
 			Type: "permission/rule-added",
@@ -393,6 +408,21 @@ func (s *Server) handlePermissionAsk(ctx context.Context, id, rawParams json.Raw
 	key := effectFixtureKey("permission.ask", rawParams)
 	if s.mode == ModeReplay {
 		if rec, ok := s.fixtures.GetEffect(key); ok {
+			if p.ToolName == "exit_plan" {
+				if rawRec, err := json.Marshal(rec); err == nil {
+					var parsed ApprovalResult
+					if err := json.Unmarshal(rawRec, &parsed); err == nil && parsed.Outcome == "allowed-once" {
+						_, curPreset, _, _ := s.foldedPolicy(sessionID)
+						if curPreset == "plan" {
+							if _, err := s.store.Append(sessionID, []eventstore.EventInput{{Type: "policy/set", Data: map[string]string{"key": "preset", "value": "build"}}}); err == nil {
+								parsedDigest, _, _, _ := s.foldedPolicy(sessionID)
+								parsed.PolicyDigest = parsedDigest
+							}
+						}
+						return okResp(id, parsed)
+					}
+				}
+			}
 			return okResp(id, rec)
 		}
 		return okResp(id, ApprovalResult{ApprovalID: approvalID, Outcome: "unavailable", PolicyDigest: digest})
@@ -403,10 +433,15 @@ func (s *Server) handlePermissionAsk(ctx context.Context, id, rawParams json.Raw
 		if sim == "would_deny" {
 			outcome = "rejected"
 		}
-		_, _ = s.store.Append(sessionID, []eventstore.EventInput{
+		evInputs := []eventstore.EventInput{
 			{Type: "approval/asked", Data: map[string]any{"approvalId": approvalID, "toolName": p.ToolName, "action": p.Action, "resource": p.Resource, "mode": ModeDryRun, "decision": sim}, Time: now},
 			{Type: "approval/decided", Data: map[string]any{"approvalId": approvalID, "outcome": outcome, "mode": ModeDryRun}},
-		})
+		}
+		if p.ToolName == "exit_plan" && outcome == "allowed-once" {
+			evInputs = append(evInputs, eventstore.EventInput{Type: "policy/set", Data: map[string]string{"key": "preset", "value": "build"}})
+		}
+		_, _ = s.store.Append(sessionID, evInputs)
+		digest, _, _, _ = s.foldedPolicy(sessionID)
 		res := ApprovalResult{ApprovalID: approvalID, Outcome: outcome, PolicyDigest: digest}
 		s.fixtures.RecordEffect(key, res)
 		return okResp(id, res)

@@ -151,6 +151,16 @@ jobs:
           flutter analyze
           flutter test
 
+      - name: Run desktop integration smoke (real host & kernel)
+        working-directory: clients/desktop
+        env:
+          RUYI_HOST_BIN: ${{ github.workspace }}/.probe-out/ruyi-host
+          RUYI_KERNEL_BIN: ${{ github.workspace }}/.probe-out/ruyi_kernel
+          RUYI_HOME: /tmp/ruyi-desktop-e2e-home
+        run: |
+          mkdir -p "$RUYI_HOME"
+          flutter test integration_test/app_smoke_test.dart -d macos
+
       - name: Build Release macOS app and DMG
         run: |
           if [ "${{ github.ref_type }}" = "tag" ]; then

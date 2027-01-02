@@ -34,18 +34,6 @@ func (s *Server) userExtensionsDir() string {
 	return filepath.Join(ruyiHome, "extensions")
 }
 
-func (s *Server) subagentDirs(workspaceRoot string) []string {
-	var dirs []string
-	if ruyiHome := provider.RuyiHome(os.Getenv); ruyiHome != "" {
-		dirs = append(dirs, filepath.Join(ruyiHome, "subagents"))
-	}
-	root := s.resolveQueryRoot(workspaceRoot)
-	if root != "" {
-		dirs = append(dirs, filepath.Join(root, ".ruyi", "subagents"))
-	}
-	return dirs
-}
-
 func writeExtensionValidationError(w http.ResponseWriter, err error) {
 	code := "INVALID_EXTENSION_SPEC"
 	if errors.Is(err, extensions.ErrLimitExceeds) {
@@ -251,18 +239,6 @@ func (s *Server) handleExtensionDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// handleListSubagents lists validated subagent manifests. The host parallel
-// subagent runtime resolves these manifests; the kernel built-in sequential
-// subagent tool still uses its fixed template.
-func (s *Server) handleListSubagents(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"subagents":      extensions.LoadSubagentsFromDirs(s.subagentDirs(r.URL.Query().Get("root"))),
-		"runtimeEnabled": extensions.SubagentRuntimeEnabled,
-		"runtimeStatus":  extensions.SubagentRuntimeStatus,
-		"runtimeNotice":  extensions.SubagentRuntimeNotice,
-	})
 }
 
 func (s *Server) handleValidateAttachment(w http.ResponseWriter, r *http.Request) {

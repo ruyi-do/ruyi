@@ -143,6 +143,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
     final palette = context.palette;
     final l10n = context.l10n;
     final a = widget.approval;
+    final isExitPlan = a.toolName == 'exit_plan' || a.action == 'plan.exit';
     final actionLower = a.action.toLowerCase();
     final toolLower = a.toolName.toLowerCase();
     final isExecOrDelete = actionLower.contains('exec') ||
@@ -181,7 +182,9 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  l10n.approvalRequired(a.toolName, a.action),
+                  isExitPlan
+                      ? l10n.planExitApprovalTitle
+                      : l10n.approvalRequired(a.toolName, a.action),
                   style: RuyiTextStyles.bodySmall.copyWith(
                     
                     fontWeight: FontWeight.w600,
@@ -207,6 +210,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
             ],
           ),
           const SizedBox(height: 6),
+          if (!isExitPlan) ...[
           Container(
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
@@ -237,6 +241,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               ],
             ),
           ),
+          ],
           if (a.reason != null && a.reason!.trim().isNotEmpty) ...[
             const SizedBox(height: 5),
             Row(

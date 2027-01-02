@@ -253,7 +253,9 @@ class _TimelinePaneState extends State<TimelinePane> {
 
   void _stepSearchHit(int delta) {
     final hits = _derivedDedupedCards;
-    if (!widget.searchOpen || _searchQuery.trim().isEmpty || hits.isEmpty) return;
+    if (!widget.searchOpen || _searchQuery.trim().isEmpty || hits.isEmpty) {
+      return;
+    }
     final current = _searchHitIndex.clamp(0, hits.length - 1);
     final next = (current + delta) % hits.length;
     final seq = hits[next].seq;
@@ -800,7 +802,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                               baseRight: baseRight,
                               floatingLeftRailInset: widget.floatingLeftRailInset,
                             );
-                            return ListView.builder(
+                            return SelectionArea(
+                              child: ListView.builder(
                           controller: widget.scrollController,
                           physics: const ClampingScrollPhysics(),
                           padding: EdgeInsets.fromLTRB(
@@ -883,7 +886,8 @@ class _TimelinePaneState extends State<TimelinePane> {
                                     hideAssistantMeta: !state.showAuditCards &&
                                         _isIntermediateAssistant(grouped, contentIndex),
                                     approvalOutcome: approvalOutcomeByToolSeq[card.seq],
-                                    canApprovePlan: state.session.preset == 'plan',
+                                    canApprovePlan: state.session.preset == 'plan' &&
+                                        state.session.pendingApprovals.isEmpty,
                                     planApprovalPending:
                                         state.session.planApprovalPending,
                                     alwaysShowActions: card.kind == TimelineCardKind.assistant &&
@@ -974,18 +978,15 @@ class _TimelinePaneState extends State<TimelinePane> {
                                               ),
                                             )
                                           : null,
-                                      child: SelectionArea(
-                                        child: RepaintBoundary(
-                                          child: cardWidget,
-                                        ),
-                                      ),
+                                      child: RepaintBoundary(child: cardWidget),
                                     ),
                                   ),
                                 ),
                               ),
                             ));
                           },
-                        );
+                              ),
+                            );
                           },
                         );
                       },

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
+import '../../../../core/host/daemon_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/app_logger.dart';
@@ -115,96 +116,105 @@ class _SettingsDialogState extends State<SettingsDialog> {
           child: Dialog(
             elevation: 0,
             backgroundColor: palette.bgCanvas,
-            insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 28,
+              vertical: 24,
+            ),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(RuyiRadius.lg),
               side: BorderSide(color: palette.borderHairline),
             ),
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: 720,
-            height: 540,
-            child: Row(
-              children: [
-                _SettingsSidebar(
-                  palette: palette,
-                  title: l10n.settingsTitle,
-                  sections: sections,
-                  active: _active,
-                  updateCubit: updateCubit,
-                  onSelect: (s) => setState(() => _active = s),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _SettingsHeader(
-                        key: const ValueKey('settings_header'),
-                        palette: palette,
-                        title: _sectionTitle(context, _active),
-                        onClose: () => Navigator.of(context).pop(),
-                      ),
-                      Divider(height: 1, color: palette.borderHairline),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                          child: switch (_active) {
-                            _SettingsSection.general => _GeneralPane(
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              width: 720,
+              height: 540,
+              child: Row(
+                children: [
+                  _SettingsSidebar(
+                    palette: palette,
+                    title: l10n.settingsTitle,
+                    sections: sections,
+                    active: _active,
+                    updateCubit: updateCubit,
+                    onSelect: (s) => setState(() => _active = s),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _SettingsHeader(
+                          key: const ValueKey('settings_header'),
+                          palette: palette,
+                          title: _sectionTitle(context, _active),
+                          onClose: () => Navigator.of(context).pop(),
+                        ),
+                        Divider(height: 1, color: palette.borderHairline),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                            child: switch (_active) {
+                              _SettingsSection.general => _GeneralPane(
                                 palette: palette,
                                 state: state,
                                 cubit: cubit,
                                 diagnosticsClient: widget.diagnosticsClient,
                               ),
-                            _SettingsSection.appearance => _AppearancePane(
+                              _SettingsSection.appearance => _AppearancePane(
                                 palette: palette,
                                 state: state,
                                 cubit: cubit,
                               ),
-                            _SettingsSection.extensions =>
-                              const ExtensionsSettingsPane(),
-                            _SettingsSection.hooks => HooksSettingsPane(
+                              _SettingsSection.extensions =>
+                                const ExtensionsSettingsPane(),
+                              _SettingsSection.hooks => HooksSettingsPane(
                                 client: widget.hooksClient,
                                 onOpenExtensions: () => setState(
                                   () => _active = _SettingsSection.extensions,
                                 ),
                               ),
-                            _SettingsSection.schedules => SchedulesSettingsPane(
-                                defaultWorkspaceRoot: defaultWorkspaceRoot,
-                              ),
-                            _SettingsSection.keys => wbBloc != null
-                                ? BlocBuilder<WorkbenchBloc, WorkbenchState>(
-                                    bloc: wbBloc,
-                                    buildWhen: (p, n) =>
-                                        p.providers != n.providers ||
-                                        p.models != n.models,
-                                    builder: (_, wbState) => _KeysPane(
-                                      palette: palette,
-                                      providers: wbState.providers,
-                                      models: wbState.models,
-                                      onConfigure: widget.onOpenProviderKeys!,
-                                      onCatalogChanged: () => wbBloc.add(
-                                        const WorkbenchCatalogRefreshRequested(),
+                              _SettingsSection.schedules =>
+                                SchedulesSettingsPane(
+                                  defaultWorkspaceRoot: defaultWorkspaceRoot,
+                                ),
+                              _SettingsSection.keys =>
+                                wbBloc != null
+                                    ? BlocBuilder<
+                                        WorkbenchBloc,
+                                        WorkbenchState
+                                      >(
+                                        bloc: wbBloc,
+                                        buildWhen: (p, n) =>
+                                            p.providers != n.providers ||
+                                            p.models != n.models,
+                                        builder: (_, wbState) => _KeysPane(
+                                          palette: palette,
+                                          providers: wbState.providers,
+                                          models: wbState.models,
+                                          onConfigure:
+                                              widget.onOpenProviderKeys!,
+                                          onCatalogChanged: () => wbBloc.add(
+                                            const WorkbenchCatalogRefreshRequested(),
+                                          ),
+                                        ),
+                                      )
+                                    : _KeysPane(
+                                        palette: palette,
+                                        providers: widget.providers,
+                                        onConfigure: widget.onOpenProviderKeys!,
                                       ),
-                                    ),
-                                  )
-                                : _KeysPane(
-                                    palette: palette,
-                                    providers: widget.providers,
-                                    onConfigure: widget.onOpenProviderKeys!,
-                                  ),
-                            _SettingsSection.updates => _UpdatesPane(
+                              _SettingsSection.updates => _UpdatesPane(
                                 palette: palette,
                                 cubit: updateCubit!,
                               ),
-                          },
+                            },
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           ),
         );
       },
@@ -261,7 +271,6 @@ class _SettingsSidebar extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: RuyiTextStyles.sectionHeader.copyWith(
-                
                 fontWeight: FontWeight.w600,
                 color: palette.textMuted,
                 letterSpacing: 0.2,
@@ -287,20 +296,27 @@ class _SettingsSidebar extends StatelessWidget {
                         _SettingsSection.updates => RuyiIcons.update,
                       },
                       label: switch (section) {
-                        _SettingsSection.general => context.l10n.settingsdlgGeneral,
-                        _SettingsSection.appearance => context.l10n.settingsdlgAppearance,
-                        _SettingsSection.extensions => context.l10n.settingsdlgExtensions,
+                        _SettingsSection.general =>
+                          context.l10n.settingsdlgGeneral,
+                        _SettingsSection.appearance =>
+                          context.l10n.settingsdlgAppearance,
+                        _SettingsSection.extensions =>
+                          context.l10n.settingsdlgExtensions,
                         _SettingsSection.hooks => context.l10n.settingsdlgHook,
-                        _SettingsSection.schedules => context.l10n.settingsdlgSchedules,
+                        _SettingsSection.schedules =>
+                          context.l10n.settingsdlgSchedules,
                         _SettingsSection.keys => l10n.providersSection,
                         _SettingsSection.updates => l10n.updatesSection,
                       },
                       selected: section == active,
-                      dotColor: section == _SettingsSection.updates && updateCubit != null
+                      dotColor:
+                          section == _SettingsSection.updates &&
+                              updateCubit != null
                           ? palette.accent
                           : null,
-                      updateCubit:
-                          section == _SettingsSection.updates ? updateCubit : null,
+                      updateCubit: section == _SettingsSection.updates
+                          ? updateCubit
+                          : null,
                       onTap: () => onSelect(section),
                     ),
                   ),
@@ -316,8 +332,8 @@ class _SettingsSidebar extends StatelessWidget {
                 builder: (_, state) => Text(
                   '${l10n.appTitle} ${state.currentVersion.tag}',
                   style: RuyiTextStyles.caption.copyWith(
-                    
-                    fontFamily: RuyiTextStyles.monoFamily, fontFamilyFallback: RuyiTextStyles.monoFallback,
+                    fontFamily: RuyiTextStyles.monoFamily,
+                    fontFamilyFallback: RuyiTextStyles.monoFallback,
                     color: palette.textMuted,
                   ),
                 ),
@@ -379,9 +395,10 @@ class _NavItem extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: RuyiTextStyles.bodySmall.copyWith(
-                    
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? palette.textPrimary : palette.textSecondary,
+                    color: selected
+                        ? palette.textPrimary
+                        : palette.textSecondary,
                   ),
                 ),
               ),
@@ -424,10 +441,7 @@ class _SettingsHeader extends RuyiDialogHeader {
 }
 
 class _SettingsCard extends RuyiSettingsCard {
-  const _SettingsCard({
-    required super.palette,
-    required super.children,
-  });
+  const _SettingsCard({required super.palette, required super.children});
 }
 
 class _SettingsRow extends RuyiSettingsRow {
@@ -438,4 +452,3 @@ class _SettingsRow extends RuyiSettingsRow {
     required super.trailing,
   });
 }
-

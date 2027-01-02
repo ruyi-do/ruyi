@@ -37,8 +37,10 @@ class IconRail extends StatelessWidget {
     required this.onSelectInspectorTab,
     this.onFocusPending,
     this.pluginsActive = false,
+    this.teamsActive = false,
     this.transparentBackground = false,
     this.onOpenPlugins,
+    this.onOpenTeams,
     this.onOpenSettings,
   });
 
@@ -47,8 +49,10 @@ class IconRail extends StatelessWidget {
   final ValueChanged<InspectorTabKind> onSelectInspectorTab;
   final VoidCallback? onFocusPending;
   final bool pluginsActive;
+  final bool teamsActive;
   final bool transparentBackground;
   final VoidCallback? onOpenPlugins;
+  final VoidCallback? onOpenTeams;
   final VoidCallback? onOpenSettings;
 
   @override
@@ -97,10 +101,20 @@ class IconRail extends StatelessWidget {
                     _RailButton(
                       tooltip: l10n.sessionsAndWorkspaces,
                       icon: RuyiIcons.chat,
-                      active: !pluginsActive && sidebarOpen,
+                      active: !pluginsActive && !teamsActive && sidebarOpen,
                       onTap: onToggleSidebar,
                       verticalPadding: 0,
                     ),
+                    if (onOpenTeams != null) ...[
+                      const SizedBox(height: 4),
+                      _RailButton(
+                        tooltip: l10n.teamsTitle,
+                        icon: RuyiIcons.checklist,
+                        active: teamsActive,
+                        onTap: onOpenTeams!,
+                        verticalPadding: 0,
+                      ),
+                    ],
                     if (onOpenPlugins != null) ...[
                       const SizedBox(height: 4),
                       _RailButton(

@@ -5520,6 +5520,390 @@ abstract class AppLocalizations {
     String uncached,
     String hit,
   );
+
+  /// No description provided for @subagentCreateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New subagent'**
+  String get subagentCreateTitle;
+
+  /// No description provided for @subagentEditTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit subagent'**
+  String get subagentEditTitle;
+
+  /// No description provided for @subagentDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete subagent?'**
+  String get subagentDeleteTitle;
+
+  /// No description provided for @subagentDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes user subagent {name} from ~/.ruyi/subagents. Workspace files are not affected.'**
+  String subagentDeleteConfirm(String name);
+
+  /// No description provided for @subagentSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Subagent saved'**
+  String get subagentSaved;
+
+  /// No description provided for @subagentDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Subagent deleted'**
+  String get subagentDeleted;
+
+  /// No description provided for @subagentWorkspaceReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Workspace manifest (read-only)'**
+  String get subagentWorkspaceReadOnly;
+
+  /// No description provided for @subagentManageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'User manifests in ~/.ruyi/subagents can be created, edited and deleted here. Workspace .ruyi/subagents entries are read-only.'**
+  String get subagentManageHint;
+
+  /// No description provided for @subagentSystemPromptLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'System prompt'**
+  String get subagentSystemPromptLabel;
+
+  /// No description provided for @subagentSystemPromptRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'System prompt must not be empty'**
+  String get subagentSystemPromptRequired;
+
+  /// No description provided for @subagentAllowedTools.
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed tools'**
+  String get subagentAllowedTools;
+
+  /// No description provided for @subagentReadonlyLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-only (only read, lsp, question tools)'**
+  String get subagentReadonlyLabel;
+
+  /// No description provided for @subagentMaxStepsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'maxSteps (0–64)'**
+  String get subagentMaxStepsLabel;
+
+  /// No description provided for @subagentMaxStepsHardHint.
+  ///
+  /// In en, this message translates to:
+  /// **'0 = default steps; hard max 64'**
+  String get subagentMaxStepsHardHint;
+
+  /// No description provided for @subagentMaxStepsInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'maxSteps must be an integer between 0 and 64'**
+  String get subagentMaxStepsInvalid;
+
+  /// No description provided for @subagentReadonlyToolsError.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-only subagents can only allow read, lsp, and question tools'**
+  String get subagentReadonlyToolsError;
+
+  /// No description provided for @teamsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Teams'**
+  String get teamsTitle;
+
+  /// No description provided for @teamsNewTeam.
+  ///
+  /// In en, this message translates to:
+  /// **'New Team'**
+  String get teamsNewTeam;
+
+  /// No description provided for @teamsEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No teams yet'**
+  String get teamsEmptyTitle;
+
+  /// No description provided for @teamsEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a team to coordinate sessions, tasks, and messages.'**
+  String get teamsEmptyHint;
+
+  /// No description provided for @teamsSelectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a team to view tasks, messages, and members.'**
+  String get teamsSelectHint;
+
+  /// No description provided for @teamsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load teams'**
+  String get teamsLoadFailed;
+
+  /// No description provided for @teamsDetailLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load team details'**
+  String get teamsDetailLoadFailed;
+
+  /// No description provided for @teamsActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Team action failed: {error}'**
+  String teamsActionFailed(String error);
+
+  /// No description provided for @teamsToggleAutoRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle automatic refresh'**
+  String get teamsToggleAutoRefresh;
+
+  /// No description provided for @teamsTabTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'Tasks'**
+  String get teamsTabTasks;
+
+  /// No description provided for @teamsTabMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'Messages'**
+  String get teamsTabMessages;
+
+  /// No description provided for @teamsTabMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'Members'**
+  String get teamsTabMembers;
+
+  /// No description provided for @teamsFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get teamsFilterAll;
+
+  /// No description provided for @teamsStatusOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get teamsStatusOpen;
+
+  /// No description provided for @teamsStatusClaimed.
+  ///
+  /// In en, this message translates to:
+  /// **'Claimed'**
+  String get teamsStatusClaimed;
+
+  /// No description provided for @teamsStatusCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get teamsStatusCompleted;
+
+  /// No description provided for @teamsStatusFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get teamsStatusFailed;
+
+  /// No description provided for @teamsNewTask.
+  ///
+  /// In en, this message translates to:
+  /// **'New Task'**
+  String get teamsNewTask;
+
+  /// No description provided for @teamsTaskTitleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Task title'**
+  String get teamsTaskTitleLabel;
+
+  /// No description provided for @teamsDescriptionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Description (optional)'**
+  String get teamsDescriptionLabel;
+
+  /// No description provided for @teamsTaskTitleRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Title must not be empty'**
+  String get teamsTaskTitleRequired;
+
+  /// No description provided for @teamsCreatorLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Creator session'**
+  String get teamsCreatorLabel;
+
+  /// No description provided for @teamsEmptyTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'No tasks match this filter'**
+  String get teamsEmptyTasks;
+
+  /// No description provided for @teamsClaimAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Claim'**
+  String get teamsClaimAction;
+
+  /// No description provided for @teamsClaimSessionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Claim with session'**
+  String get teamsClaimSessionLabel;
+
+  /// No description provided for @teamsCompleteAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete'**
+  String get teamsCompleteAction;
+
+  /// No description provided for @teamsFailAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark Failed'**
+  String get teamsFailAction;
+
+  /// No description provided for @teamsSummaryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Summary (optional)'**
+  String get teamsSummaryLabel;
+
+  /// No description provided for @teamsFailReasonLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Failure reason (optional)'**
+  String get teamsFailReasonLabel;
+
+  /// No description provided for @teamsOwnerLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner: {sessionId}'**
+  String teamsOwnerLabel(String sessionId);
+
+  /// No description provided for @teamsBroadcast.
+  ///
+  /// In en, this message translates to:
+  /// **'Broadcast'**
+  String get teamsBroadcast;
+
+  /// No description provided for @teamsMessageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a message…'**
+  String get teamsMessageHint;
+
+  /// No description provided for @teamsSendAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get teamsSendAction;
+
+  /// No description provided for @teamsEmptyMessages.
+  ///
+  /// In en, this message translates to:
+  /// **'No messages yet'**
+  String get teamsEmptyMessages;
+
+  /// No description provided for @teamsFromLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get teamsFromLabel;
+
+  /// No description provided for @teamsToLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'To'**
+  String get teamsToLabel;
+
+  /// No description provided for @teamsAddMember.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Member'**
+  String get teamsAddMember;
+
+  /// No description provided for @teamsSessionIdLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Session ID'**
+  String get teamsSessionIdLabel;
+
+  /// No description provided for @teamsRoleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Role'**
+  String get teamsRoleLabel;
+
+  /// No description provided for @teamsSessionIdRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Session ID must not be empty'**
+  String get teamsSessionIdRequired;
+
+  /// No description provided for @teamsMemberAlreadyExists.
+  ///
+  /// In en, this message translates to:
+  /// **'This session is already a team member'**
+  String get teamsMemberAlreadyExists;
+
+  /// No description provided for @teamsEmptyMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'No members yet'**
+  String get teamsEmptyMembers;
+
+  /// No description provided for @teamsMemberCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} members'**
+  String teamsMemberCount(int count);
+
+  /// No description provided for @teamsTeamNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Team name'**
+  String get teamsTeamNameLabel;
+
+  /// No description provided for @teamsTeamNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Team name must not be empty'**
+  String get teamsTeamNameRequired;
+
+  /// No description provided for @teamsOwnerSessionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner session'**
+  String get teamsOwnerSessionLabel;
+
+  /// No description provided for @planExitApprovalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve plan and start building'**
+  String get planExitApprovalTitle;
+
+  /// No description provided for @planApprovedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan approved · switched to build'**
+  String get planApprovedNotice;
 }
 
 class _AppLocalizationsDelegate

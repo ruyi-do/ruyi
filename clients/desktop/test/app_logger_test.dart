@@ -5,12 +5,19 @@ void main() {
   setUp(AppLogger.clear);
 
   test('records entries with formatted level, scope, message, and error', () {
-    AppLogger.warn('settings.health', 'blobs unavailable', error: StateError('boom'));
+    AppLogger.warn(
+      'settings.health',
+      'blobs unavailable',
+      error: StateError('boom'),
+    );
     final entries = AppLogger.recent();
     expect(entries, hasLength(1));
     expect(entries.single.level, AppLogLevel.warn);
     expect(entries.single.scope, 'settings.health');
-    expect(entries.single.format(), contains('[WARN][settings.health] blobs unavailable | Bad state: boom'));
+    expect(
+      entries.single.format(),
+      contains('[WARN][settings.health] blobs unavailable | Bad state: boom'),
+    );
   });
 
   test('caps in-memory buffer at maxEntries keeping newest entries', () {
@@ -31,5 +38,40 @@ void main() {
     expect(dumped, contains('[ERROR][b] second'));
     AppLogger.clear();
     expect(AppLogger.recent(), isEmpty);
+  });
+
+  test(
+    'redactSecrets masks bearer, CLI token, key-value, JSON and sk- keys',
+    () {
+      final raw = [
+        'Authorization: Bearer sk-abcdef1234567890',
+        '--token 0123456789abcdef',
+        'api_key=sk-live1234567890ab',
+        '{"token": "super-secret-value"}',
+        'password: hunter2secret',
+      ].join('\n');
+      final redacted = AppLogger.redactSecrets(raw);
+      expect(redacted, isNot(contains('sk-abcdef1234567890')));
+      expect(redacted, isNot(contains('0123456789abcdef')));
+      expect(redacted, isNot(contains('sk-live1234567890ab')));
+      expect(redacted, isNot(contains('super-secret')));
+      expect(redacted, isNot(contains('hunter2secret')));
+      expect(redacted, contains('Bearer ***'));
+    },
+  );
+
+  test('dump maxLines keeps newest entries with secrets redacted', () {
+    AppLogger.info('test', 'old entry');
+    AppLogger.info('test', 'token=tok_secret_123456');
+    AppLogger.warn(
+      'test',
+      'newest entry',
+      error: StateError('api_key=sk-1234567890abcdef'),
+    );
+    final out = AppLogger.dump(maxLines: 2);
+    expect(out, isNot(contains('old entry')));
+    expect(out, contains('newest entry'));
+    expect(out, isNot(contains('tok_secret_123456')));
+    expect(out, isNot(contains('sk-1234567890abcdef')));
   });
 }

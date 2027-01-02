@@ -210,6 +210,15 @@ class WorkbenchRepositoryImpl
   }
 
   @override
+  Future<void> approvePlan(String sessionId) async {
+    await _apiManager.requireClient().requestJson(
+      'POST',
+      '/sessions/${Uri.encodeComponent(sessionId)}/control',
+      body: const <String, dynamic>{'control': 'plan.approve'},
+    );
+  }
+
+  @override
   Future<void> clearGoal(String sessionId) async {
     await _postGoalControl(sessionId, 'goal.clear');
   }
