@@ -3,7 +3,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/error_mapper.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
@@ -12,6 +11,7 @@ import 'icon_rail.dart';
 
 class MissingAuthBanner extends StatelessWidget {
   const MissingAuthBanner({
+    super.key,
     required this.onConfigure,
     this.floatingLeftRailInset = 0,
   });
@@ -88,7 +88,7 @@ class MissingAuthBanner extends StatelessWidget {
 }
 
 class ErrorBanner extends StatelessWidget {
-  const ErrorBanner({this.leftInset = 0});
+  const ErrorBanner({super.key, this.leftInset = 0});
 
   final double leftInset;
 
@@ -171,7 +171,7 @@ class ErrorBanner extends StatelessWidget {
 }
 
 class ModeBanner extends StatelessWidget {
-  const ModeBanner({this.leftInset = 0});
+  const ModeBanner({super.key, this.leftInset = 0});
 
   final double leftInset;
 
@@ -200,9 +200,9 @@ class ModeBanner extends StatelessWidget {
           }
         }
         final modeLabel = switch (mode) {
-          'dry-run' => tr(context, en: 'Dry-run', zh: '预演'),
-          'replay' => tr(context, en: 'Replay', zh: '回放'),
-          _ => tr(context, en: 'Real', zh: '真实执行'),
+          'dry-run' => context.l10n.modeDryRun,
+          'replay' => context.l10n.modeReplay,
+          _ => context.l10n.wbBannersReal,
         };
         final modeIcon = switch (mode) {
           'dry-run' => RuyiIcons.test,
@@ -235,11 +235,7 @@ class ModeBanner extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Tooltip(
-                        message: tr(
-                          context,
-                          en: 'Execution mode: real applies changes, dry-run simulates effects, replay reuses recorded outcomes.',
-                          zh: '执行模式：真实执行会读写文件，预演模式仅模拟效应，回放模式复用已记录结果。',
-                        ),
+                        message: context.l10n.wbBannersExecutionModeRealAppliesChanges,
                         child: Container(
                           key: const ValueKey('mode_banner_badge'),
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
@@ -279,7 +275,7 @@ class ModeBanner extends StatelessWidget {
                         _bannerChip(
                           palette,
                           RuyiIcons.swap,
-                          tr(context, en: 'Reconnecting', zh: '重连中'),
+                          context.l10n.wbBannersReconnecting,
                           palette.warning,
                         ),
                     ],
@@ -302,8 +298,8 @@ class ModeBanner extends StatelessWidget {
                   ),
                   child: Text(
                     state.showAuditCards
-                        ? tr(context, en: 'Hide audit trail', zh: '隐藏审计轨迹')
-                        : tr(context, en: 'Show audit trail', zh: '显示审计轨迹'),
+                        ? context.l10n.topToolbarHideAuditTrail
+                        : context.l10n.topToolbarShowAuditTrail,
                     style: RuyiTextStyles.caption.copyWith(
                       
                       fontWeight: state.showAuditCards ? FontWeight.w500 : FontWeight.w400,

@@ -2,7 +2,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 
 class MermaidNode {
   const MermaidNode({required this.id, required this.label});
@@ -208,11 +207,7 @@ class MermaidPreview extends StatelessWidget {
           border: Border.all(color: palette.borderHairline),
         ),
         child: Text(
-          tr(
-            context,
-            en: 'Mermaid preview supports flowchart/graph diagrams. Showing source only.',
-            zh: 'Mermaid 预览支持 flowchart/graph 流程图，当前仅显示源码。',
-          ),
+          context.l10n.mermaidPreviewMermaidPreviewSupportsFlowchartGra,
           style: RuyiTextStyles.caption.copyWith( color: palette.textMuted),
         ),
       );
@@ -331,7 +326,7 @@ class MermaidPreview extends StatelessWidget {
               HugeIcon(icon: RuyiIcons.gitBranch, size: 13, color: palette.accent),
               const SizedBox(width: 5),
               Text(
-                tr(context, en: 'Mermaid flowchart preview', zh: 'Mermaid 流程图预览'),
+                context.l10n.mermaidPreviewMermaidFlowchartPreview,
                 style: RuyiTextStyles.micro.copyWith(
                   
                   fontWeight: FontWeight.w600,

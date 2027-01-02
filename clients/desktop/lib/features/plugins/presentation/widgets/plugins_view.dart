@@ -8,8 +8,8 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/paths/ruyi_paths.dart';
 import '../../../../core/platform/macos_bridge.dart';
+import '../../../../core/utils/error_mapper.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
@@ -91,7 +91,8 @@ class _PluginsViewState extends State<PluginsView> {
         for (final st in live.servers) {
           statusMap[st.name] = st;
         }
-      } catch (_) {
+      } catch (e, st) {
+        logIgnoredError('plugins.listMcpServers', e, st);
         // Offline or older host: keep local config view with honest unattached badge.
       }
     }
@@ -144,7 +145,7 @@ class _PluginsViewState extends State<PluginsView> {
       if (mounted) {
         RuyiToast.show(
           context,
-          tr(context, en: 'MCP runtime reloaded', zh: '已重载 MCP 运行时'),
+          context.l10n.pluginsViewMcpRuntimeReloaded,
           kind: RuyiToastKind.success,
         );
       }
@@ -152,7 +153,7 @@ class _PluginsViewState extends State<PluginsView> {
       if (mounted) {
         RuyiToast.show(
           context,
-          '${tr(context, en: 'Reload failed', zh: '重载失败')}: $e',
+          '${context.l10n.pluginsViewReloadFailed}: $e',
           kind: RuyiToastKind.error,
         );
       }
@@ -174,7 +175,7 @@ class _PluginsViewState extends State<PluginsView> {
       if (mounted) {
         RuyiToast.show(
           context,
-          '${tr(context, en: 'MCP reload failed', zh: 'MCP 重载失败')}: $e',
+          '${context.l10n.pluginsViewMcpReloadFailed}: $e',
           kind: RuyiToastKind.error,
         );
       }
@@ -200,13 +201,9 @@ class _PluginsViewState extends State<PluginsView> {
           ? (res['tools'] as List).map((e) => e.toString()).toList()
           : const <String>[];
       final message = ok
-          ? tr(
-              context,
-              en: 'Connected · ${res['toolCount'] ?? tools.length} tools',
-              zh: '连接成功 · ${res['toolCount'] ?? tools.length} 个工具',
-            )
+          ? context.l10n.pluginsViewConnectedTools('${res['toolCount'] ?? tools.length}')
           : ((res['error'] as String?) ??
-              tr(context, en: 'Connection failed', zh: '连接失败'));
+              context.l10n.pluginsViewConnectionFailed);
       setState(() {
         _testing.remove(name);
         _testResults[name] = (ok: ok, message: message);
@@ -240,7 +237,7 @@ class _PluginsViewState extends State<PluginsView> {
     if (!_apiAvailable) {
       RuyiToast.show(
         context,
-        tr(context, en: 'Host API is not connected', zh: '宿主 API 未连接'),
+        context.l10n.pluginsViewHostApiIsNotConnected,
         kind: RuyiToastKind.error,
       );
       return;
@@ -293,12 +290,8 @@ class _PluginsViewState extends State<PluginsView> {
   Future<void> _deleteSkill(SkillEntry s) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Delete skill?', zh: '删除技能？'),
-      message: tr(
-        context,
-        en: 'This removes ~/.ruyi/skills/${s.name}. Only user skills under ~/.ruyi can be deleted here.',
-        zh: '将删除 ~/.ruyi/skills/${s.name}。此处仅允许删除 ~/.ruyi 下的用户技能。',
-      ),
+      title: context.l10n.pluginsViewDeleteSkill,
+      message: context.l10n.pluginsViewThisRemovesRuyiSkillsOnly((s.name).toString()),
       confirmLabel: context.l10n.deleteAction,
       danger: true,
     );
@@ -411,12 +404,8 @@ class _PluginsViewState extends State<PluginsView> {
   Future<void> _deleteMcp(McpServerEntry entry) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Delete MCP server?', zh: '删除 MCP 服务器？'),
-      message: tr(
-        context,
-        en: 'Remove "${entry.name}" from ~/.ruyi/mcp.json? Running sessions will lose its tools after reload.',
-        zh: '将从 ~/.ruyi/mcp.json 移除“${entry.name}”。重载后会话将不再可用其工具。',
-      ),
+      title: context.l10n.pluginsViewDeleteMcpServer,
+      message: context.l10n.pluginsViewRemoveFromRuyiMcpJson((entry.name).toString()),
       confirmLabel: context.l10n.deleteAction,
       danger: true,
     );
@@ -472,8 +461,8 @@ class _PluginsViewState extends State<PluginsView> {
     }
 
     final searchHint = _active == _PluginsSection.skills
-        ? tr(context, en: 'Filter skills…', zh: '搜索 Skill…')
-        : tr(context, en: 'Filter MCP servers…', zh: '搜索 MCP 服务…');
+        ? context.l10n.pluginsViewFilterSkills
+        : context.l10n.pluginsViewFilterMcpServers;
 
     return ColoredBox(
       color: palette.bgSidebar,
@@ -513,7 +502,7 @@ class _PluginsViewState extends State<PluginsView> {
                                   const SizedBox(width: 8),
                                   Flexible(
                                     child: Text(
-                                      tr(context, en: 'Back to workbench', zh: '返回工作台'),
+                                      context.l10n.pluginsViewBackToWorkbench,
                                       overflow: TextOverflow.ellipsis,
                                       maxLines: 1,
                                       style: RuyiTextStyles.bodySmall.copyWith(
@@ -652,7 +641,7 @@ class _PluginsViewState extends State<PluginsView> {
                                   ),
                                   suffixIcon: _query.isNotEmpty
                                       ? IconButton(
-                                          tooltip: tr(context, en: 'Clear search', zh: '清除搜索'),
+                                          tooltip: context.l10n.pluginsViewClearSearch,
                                           padding: EdgeInsets.zero,
                                           constraints: const BoxConstraints(
                                             minWidth: 24,
@@ -677,7 +666,7 @@ class _PluginsViewState extends State<PluginsView> {
                         const SizedBox(width: 8),
                         _CompactIconBtn(
                           tooltip: _active == _PluginsSection.mcp
-                              ? tr(context, en: 'Reload MCP runtime', zh: '重载 MCP 运行时')
+                              ? context.l10n.pluginsViewReloadMcpRuntime
                               : l10n.refreshAction,
                           onPressed: (_active == _PluginsSection.mcp && _apiAvailable)
                               ? _reloadMcpRuntime
@@ -732,11 +721,7 @@ class _PluginsViewState extends State<PluginsView> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     color: palette.bgSubtle,
                     child: Text(
-                      tr(
-                        context,
-                        en: 'Extensions: hook / skill runtime enabled; tool / agent are validation previews only. Subagents: agent manifests run through subagent.parallel; the built-in kernel subagent tool still uses its fixed template.',
-                        zh: '扩展：hook / skill 运行时已启用，tool / agent 仅配置校验预览；子代理清单已接入 subagent.parallel 运行时；内核内置 subagent 工具仍使用固定模板',
-                      ),
+                      context.l10n.pluginsViewExtensionsHookSkillRuntimeEnabled,
                       style: RuyiTextStyles.label.copyWith(
                         
                         color: palette.textSecondary,
@@ -790,7 +775,7 @@ class _PluginsViewState extends State<PluginsView> {
                     child: Row(
                       children: [
                         _SourceFilterChip(
-                          label: tr(context, en: 'All', zh: '全部'),
+                          label: context.l10n.pluginsViewAll,
                           count: _skills.length,
                           selected: _sourceFilter == 'all',
                           onTap: () => setState(() => _sourceFilter = 'all'),
@@ -861,11 +846,7 @@ class _PluginsViewState extends State<PluginsView> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        tr(
-                          context,
-                          en: 'Select a skill to inspect its instructions',
-                          zh: '选择左侧技能以查看详情',
-                        ),
+                        context.l10n.pluginsViewSelectASkillToInspect,
                         style: RuyiTextStyles.bodySmall.copyWith(
                           
                           color: palette.textMuted,
@@ -945,7 +926,7 @@ class _PluginsViewState extends State<PluginsView> {
                     ),
                   ),
                   _CompactIconBtn(
-                    tooltip: tr(context, en: 'Edit skill', zh: '编辑技能'),
+                    tooltip: context.l10n.pluginsViewEditSkill,
                     onPressed: () => _editSkill(skill),
                     child: HugeIcon(
                       icon: RuyiIcons.edit,
@@ -982,7 +963,7 @@ class _PluginsViewState extends State<PluginsView> {
                     child: InkWell(
                       onTap: () => _copyText(
                         skill.skillFilePath,
-                        tr(context, en: 'Path copied', zh: '已复制路径'),
+                        context.l10n.pluginsViewPathCopied,
                       ),
                       borderRadius: BorderRadius.circular(RuyiRadius.xs),
                       child: Padding(
@@ -1007,8 +988,8 @@ class _PluginsViewState extends State<PluginsView> {
                       value: _showRawSource,
                       compact: true,
                       options: [
-                        (false, tr(context, en: 'Preview', zh: '预览')),
-                        (true, tr(context, en: 'Source', zh: '源码')),
+                        (false, context.l10n.pluginsViewPreview),
+                        (true, context.l10n.pluginsViewSource),
                       ],
                       onChanged: (v) => setState(() => _showRawSource = v),
                     ),
@@ -1107,11 +1088,7 @@ class _PluginsViewState extends State<PluginsView> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    tr(
-                      context,
-                      en: 'MCP runtime is not attached. Changes are saved to ~/.ruyi/mcp.json and take effect after the host starts its MCP runtime.',
-                      zh: 'MCP 运行时尚未挂载。配置已保存到 ~/.ruyi/mcp.json，宿主启动 MCP 运行时后生效。',
-                    ),
+                    context.l10n.pluginsViewMcpRuntimeIsNotAttached,
                     style: RuyiTextStyles.label.copyWith( color: palette.textPrimary),
                   ),
                 ),
@@ -1174,15 +1151,11 @@ class _PluginsViewState extends State<PluginsView> {
                         ? 'disabled'
                         : (liveStatus?.status ?? 'configured_unattached');
                     final badgeLabel = switch (status) {
-                      'connected' => tr(
-                          context,
-                          en: 'connected · ${liveStatus?.toolCount ?? 0} tools',
-                          zh: '已连接 · ${liveStatus?.toolCount ?? 0} 个工具',
-                        ),
-                      'connecting' => tr(context, en: 'connecting', zh: '连接中'),
-                      'error' => tr(context, en: 'error', zh: '错误'),
-                      'disabled' => tr(context, en: 'disabled', zh: '已停用'),
-                      _ => tr(context, en: 'not attached', zh: '未挂载'),
+                      'connected' => context.l10n.pluginsViewConnectedTools((liveStatus?.toolCount ?? 0).toString()),
+                      'connecting' => context.l10n.pluginsViewConnecting,
+                      'error' => context.l10n.pluginsViewError,
+                      'disabled' => context.l10n.pluginsViewDisabled,
+                      _ => context.l10n.pluginsViewNotAttached,
                     };
                     final badgeColor = switch (status) {
                       'connected' => palette.success,
@@ -1351,11 +1324,7 @@ class _PluginsViewState extends State<PluginsView> {
                                 ),
                               ),
                               _CompactIconBtn(
-                                tooltip: tr(
-                                  context,
-                                  en: 'Test connection',
-                                  zh: '测试连接',
-                                ),
+                                tooltip: context.l10n.testConnection,
                                 onPressed:
                                     isTesting ? null : () => _testMcpServer(s.name),
                                 child: isTesting
@@ -1475,7 +1444,7 @@ class _EditSkillDialogState extends State<_EditSkillDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(tr(context, en: 'Edit skill', zh: '编辑技能')),
+      title: Text(context.l10n.pluginsViewEditSkill),
       content: SizedBox(
         width: 480,
         child: Column(
@@ -1485,7 +1454,7 @@ class _EditSkillDialogState extends State<_EditSkillDialog> {
             TextField(
               controller: _descCtrl,
               decoration: InputDecoration(
-                labelText: tr(context, en: 'Description', zh: '描述'),
+                labelText: context.l10n.skillDescLabel,
                 isDense: true,
               ),
             ),
@@ -1496,11 +1465,7 @@ class _EditSkillDialogState extends State<_EditSkillDialog> {
               maxLines: 12,
               style: context.monoStyle,
               decoration: InputDecoration(
-                labelText: tr(
-                  context,
-                  en: 'Instructions (Markdown)',
-                  zh: '指令（Markdown）',
-                ),
+                labelText: context.l10n.pluginsViewInstructionsMarkdown,
                 isDense: true,
               ),
             ),

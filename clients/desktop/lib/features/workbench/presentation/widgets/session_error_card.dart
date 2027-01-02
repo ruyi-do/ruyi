@@ -5,7 +5,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import 'session_error_view.dart';
 
 class SessionErrorCard extends StatefulWidget {
@@ -59,38 +58,14 @@ class _SessionErrorCardState extends State<SessionErrorCard> {
     final border = isTimeout ? palette.warningBorder : palette.errorBorder;
     final semantic = isTimeout ? palette.warning : palette.error;
     final title = switch (widget.view.kind) {
-      SessionErrorKind.timeout => tr(
-          context,
-          en: 'Model response timed out',
-          zh: '模型响应超时',
-        ),
-      SessionErrorKind.host => tr(
-          context,
-          en: 'Host connection lost',
-          zh: '宿主连接已断开',
-        ),
-      SessionErrorKind.generic => tr(
-          context,
-          en: 'Connection issue',
-          zh: '连接异常',
-        ),
+      SessionErrorKind.timeout => context.l10n.sessionErrorCardModelResponseTimedOut,
+      SessionErrorKind.host => context.l10n.sessionErrorCardHostConnectionLost,
+      SessionErrorKind.generic => context.l10n.sessionErrorCardConnectionIssue,
     };
     final description = switch (widget.view.kind) {
-      SessionErrorKind.timeout => tr(
-          context,
-          en: 'The model stream stopped responding. Your conversation is preserved.',
-          zh: '模型流长时间没有响应，当前会话内容已保留。',
-        ),
-      SessionErrorKind.host => tr(
-          context,
-          en: 'The desktop app cannot reach ruyi-host. Check that the host is running.',
-          zh: '桌面端暂时无法访问 ruyi-host，请检查宿主是否正在运行。',
-        ),
-      SessionErrorKind.generic => tr(
-          context,
-          en: 'This request could not finish. Retry or switch models.',
-          zh: '本次请求未能完成，你可以重试或切换模型。',
-        ),
+      SessionErrorKind.timeout => context.l10n.sessionErrorCardTheModelStreamStoppedResponding,
+      SessionErrorKind.host => context.l10n.sessionErrorCardTheDesktopAppCannotReach,
+      SessionErrorKind.generic => context.l10n.sessionErrorCardThisRequestCouldNotFinish,
     };
 
     return Align(
@@ -145,11 +120,7 @@ class _SessionErrorCardState extends State<SessionErrorCard> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          tr(
-                            context,
-                            en: 'Technical details',
-                            zh: '技术详情',
-                          ),
+                          context.l10n.sessionErrorCardTechnicalDetails,
                         ),
                         const SizedBox(width: 2),
                         HugeIcon(
@@ -216,11 +187,7 @@ class _SessionErrorCardState extends State<SessionErrorCard> {
                         ),
                         onPressed: widget.onOpenHost,
                         child: Text(
-                          tr(
-                            context,
-                            en: 'Check host connection',
-                            zh: '检查宿主连接',
-                          ),
+                          context.l10n.sessionErrorCardCheckHostConnection,
                         ),
                       ),
                     if (widget.view.kind == SessionErrorKind.generic)
@@ -237,7 +204,7 @@ class _SessionErrorCardState extends State<SessionErrorCard> {
                         ),
                         onPressed: widget.onSwitchModel,
                         child: Text(
-                          tr(context, en: 'Switch model', zh: '切换模型'),
+                          context.l10n.sessionErrorCardSwitchModel,
                         ),
                       ),
                   ],

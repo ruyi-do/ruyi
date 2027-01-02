@@ -12,7 +12,6 @@ import 'package:path/path.dart' as p;
 import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/token_format.dart' as token_format;
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
@@ -249,42 +248,42 @@ class ComposerBarState extends State<ComposerBar> {
       _SuggestionItem(
         insert: '/plan',
         label: '/plan',
-        description: tr(trCtx, en: 'Switch preset to plan mode', zh: '切换到计划模式'),
+        description: trCtx.l10n.cmpSwitchPresetToPlanMode,
         icon: RuyiIcons.checklist,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/build',
         label: '/build',
-        description: tr(trCtx, en: 'Switch preset to build mode', zh: '切换到构建模式'),
+        description: trCtx.l10n.cmpSwitchPresetToBuildMode,
         icon: RuyiIcons.tool,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/compact',
         label: '/compact',
-        description: tr(trCtx, en: 'Compact conversation context', zh: '压缩会话上下文'),
+        description: trCtx.l10n.cmpCompactConversationContext,
         icon: RuyiIcons.collapseAlt,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/dry-run',
         label: '/dry-run',
-        description: tr(trCtx, en: 'Create a dry-run session', zh: '创建预演会话'),
+        description: trCtx.l10n.cmpCreateADryRunSession,
         icon: RuyiIcons.test,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/replay',
         label: '/replay',
-        description: tr(trCtx, en: 'Create a replay session', zh: '创建回放会话'),
+        description: trCtx.l10n.cmpCreateAReplaySession,
         icon: RuyiIcons.retry,
         submitNow: true,
       ),
       _SuggestionItem(
         insert: '/new',
         label: '/new',
-        description: tr(trCtx, en: 'Create a new session', zh: '新建会话'),
+        description: trCtx.l10n.cmpCreateANewSession,
         icon: RuyiIcons.add,
         submitNow: true,
       ),
@@ -295,7 +294,7 @@ class ComposerBarState extends State<ComposerBar> {
             label: '/${sk.name}',
             description: sk.description.isNotEmpty
                 ? sk.description
-                : tr(trCtx, en: 'Skill', zh: '技能'),
+                : trCtx.l10n.cmpSkill,
             icon: RuyiIcons.sparkles,
             submitNow: false,
           ),
@@ -483,11 +482,7 @@ class ComposerBarState extends State<ComposerBar> {
     if (!mounted) return;
     RuyiToast.show(
       context,
-      tr(
-        context,
-        en: 'Attachment "$name" skipped: $reason',
-        zh: '附件“$name”已跳过：$reason',
-      ),
+      context.l10n.cmpAttachmentSkipped((name).toString(), (reason).toString()),
       kind: RuyiToastKind.error,
     );
   }
@@ -502,7 +497,7 @@ class ComposerBarState extends State<ComposerBar> {
         _showAttachmentRejected(
           name,
           mounted
-              ? tr(context, en: 'unsupported type $mime', zh: '不支持的文件类型 $mime')
+              ? context.l10n.cmpUnsupportedType((mime).toString())
               : 'unsupported type $mime',
         );
         return null;
@@ -512,7 +507,7 @@ class ComposerBarState extends State<ComposerBar> {
         _showAttachmentRejected(
           name,
           mounted
-              ? tr(context, en: 'exceeds 10 MB limit', zh: '超过 10 MB 上限')
+              ? context.l10n.cmpExceeds10MbLimit
               : 'exceeds 10 MB limit',
         );
         return null;
@@ -553,7 +548,7 @@ class ComposerBarState extends State<ComposerBar> {
       if (!mounted) return;
       RuyiToast.show(
         context,
-        tr(context, en: 'Unable to open file picker', zh: '无法打开文件选择器'),
+        context.l10n.cmpUnableToOpenFilePicker,
         kind: RuyiToastKind.error,
       );
     }
@@ -592,7 +587,7 @@ class ComposerBarState extends State<ComposerBar> {
       _showAttachmentRejected(
         name,
         mounted
-            ? tr(context, en: 'unsupported type $mime', zh: '不支持的文件类型 $mime')
+            ? context.l10n.cmpUnsupportedType((mime).toString())
             : 'unsupported type $mime',
       );
       return false;
@@ -607,7 +602,7 @@ class ComposerBarState extends State<ComposerBar> {
       _showAttachmentRejected(
         name,
         mounted
-            ? tr(context, en: 'exceeds 10 MB limit', zh: '超过 10 MB 上限')
+            ? context.l10n.cmpExceeds10MbLimit
             : 'exceeds 10 MB limit',
       );
       return false;
@@ -761,7 +756,7 @@ class ComposerBarState extends State<ComposerBar> {
               }
               RuyiToast.show(
                 context,
-                tr(context, en: 'Send failed — draft restored', zh: '发送失败，已恢复输入草稿'),
+                context.l10n.cmpSendFailedDraftRestored,
                 kind: RuyiToastKind.error,
               );
             });
@@ -808,7 +803,7 @@ class ComposerBarState extends State<ComposerBar> {
             state.connected &&
             state.kernelAvailable;
         final sendBlockedReason = !state.connected
-            ? tr(context, en: 'Host is not connected', zh: '宿主未连接')
+            ? context.l10n.wbPageHostIsNotConnected
             : !state.kernelAvailable
                 ? l10n.kernelMissingTitle
                 : state.activeSessionId == null
@@ -883,7 +878,7 @@ class ComposerBarState extends State<ComposerBar> {
                           .toList(growable: false),
                       selectedIndex: _suggestionIndex,
                       loading: _fileSearchLoading,
-                      emptyLabel: tr(context, en: 'No matching workspace files', zh: '没有匹配的工作区文件'),
+                      emptyLabel: context.l10n.cmpNoMatchingWorkspaceFiles,
                       onHover: (i) => setState(() => _suggestionIndex = i),
                       onTap: (i) => _applyFileSuggestion(_fileSuggestions[i]),
                     ),
@@ -1010,21 +1005,13 @@ class ComposerBarState extends State<ComposerBar> {
                                             _PopoverItem(
                                               value: 'replay',
                                               icon: RuyiIcons.retry,
-                                              label: tr(
-                                                context,
-                                                en: 'New Replay Session',
-                                                zh: '新建回放会话',
-                                              ),
+                                              label: context.l10n.cmpNewReplaySession,
                                             ),
                                             const _PopoverDivider(),
                                             _PopoverItem(
                                               value: 'attach',
                                               icon: RuyiIcons.attachment,
-                                              label: tr(
-                                                context,
-                                                en: 'Attach files…',
-                                                zh: '添加附件…',
-                                              ),
+                                              label: context.l10n.cmpAttachFiles,
                                             ),
                                             _PopoverItem(
                                               value: 'open_ws',
@@ -1079,58 +1066,38 @@ class ComposerBarState extends State<ComposerBar> {
                                           alignRight: false,
                                           items: [
                                             _PopoverHeader(
-                                              tr(context, en: 'Mode', zh: '模式'),
+                                              context.l10n.cmpMode,
                                             ),
                                             _PopoverItem(
                                               value: 'preset:build',
                                               icon: RuyiIcons.tool,
-                                              label: tr(context, en: 'Build', zh: '构建'),
-                                              subtitle: tr(
-                                                context,
-                                                en: 'Edit files and run tools',
-                                                zh: '编辑文件并执行工具',
-                                              ),
+                                              label: context.l10n.cmpBuild,
+                                              subtitle: context.l10n.cmpEditFilesAndRunTools,
                                               selected: state.session.preset != 'plan',
                                             ),
                                             _PopoverItem(
                                               value: 'preset:plan',
                                               icon: RuyiIcons.checklist,
-                                              label: tr(context, en: 'Plan', zh: '规划'),
-                                              subtitle: tr(
-                                                context,
-                                                en: 'Read-only planning mode',
-                                                zh: '只读分析与规划方案',
-                                              ),
+                                              label: context.l10n.cmpPlan,
+                                              subtitle: context.l10n.cmpReadOnlyPlanningMode,
                                               selected: state.session.preset == 'plan',
                                             ),
                                             const _PopoverDivider(),
                                             _PopoverHeader(
-                                              tr(context, en: 'Approval', zh: '审批策略'),
+                                              context.l10n.cmpApproval,
                                             ),
                                             _PopoverItem(
                                               value: 'approval:ask',
                                               icon: RuyiIcons.shield,
-                                              label: tr(context, en: 'Ask', zh: '需确认'),
-                                              subtitle: tr(
-                                                context,
-                                                en: 'Confirm before sensitive ops',
-                                                zh: '敏感操作前先询问确认',
-                                              ),
+                                              label: context.l10n.cmpAsk,
+                                              subtitle: context.l10n.cmpConfirmBeforeSensitiveOps,
                                               selected: state.session.approvalPolicy != 'never',
                                             ),
                                             _PopoverItem(
                                               value: 'approval:never',
                                               icon: RuyiIcons.fast,
-                                              label: tr(
-                                                context,
-                                                en: 'Never ask (deny)',
-                                                zh: '自动拒绝',
-                                              ),
-                                              subtitle: tr(
-                                                context,
-                                                en: 'Approval-required actions are rejected without prompting',
-                                                zh: '需审批的操作会直接拒绝，不弹窗',
-                                              ),
+                                              label: context.l10n.cmpNeverAskDeny,
+                                              subtitle: context.l10n.cmpApprovalRequiredActionsAreRejected,
                                               selected: state.session.approvalPolicy == 'never',
                                             ),
                                           ],
@@ -1162,7 +1129,7 @@ class ComposerBarState extends State<ComposerBar> {
                                               const SizedBox(width: 4),
                                               Flexible(
                                                 child: Text(
-                                                  '${state.session.preset == 'plan' ? tr(context, en: 'Plan', zh: '规划') : tr(context, en: 'Build', zh: '构建')} · ${state.session.approvalPolicy == 'never' ? tr(context, en: 'Deny', zh: '自动拒绝') : tr(context, en: 'Ask', zh: '需确认')}',
+                                                  '${state.session.preset == 'plan' ? context.l10n.cmpPlan : context.l10n.cmpBuild} · ${state.session.approvalPolicy == 'never' ? context.l10n.cmpDeny : context.l10n.cmpAsk}',
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
                                                   style: RuyiTextStyles.label.copyWith(
@@ -1192,28 +1159,20 @@ class ComposerBarState extends State<ComposerBar> {
                                           alignRight: false,
                                           items: [
                                             _PopoverHeader(
-                                              tr(context, en: 'Delivery', zh: '发送方式'),
+                                              context.l10n.cmpDelivery,
                                             ),
                                             _PopoverItem(
                                               value: 'steer',
                                               icon: RuyiIcons.fast,
-                                              label: tr(context, en: 'Steer', zh: '即时插入'),
-                                              subtitle: tr(
-                                                context,
-                                                en: 'Interrupt and guide now',
-                                                zh: '立即插入当前运行轮次',
-                                              ),
+                                              label: context.l10n.cmpSteer,
+                                              subtitle: context.l10n.cmpInterruptAndGuideNow,
                                               selected: widget.delivery == 'steer',
                                             ),
                                             _PopoverItem(
                                               value: 'queue',
                                               icon: RuyiIcons.timer,
-                                              label: tr(context, en: 'Queue', zh: '排队'),
-                                              subtitle: tr(
-                                                context,
-                                                en: 'Wait for current turn to finish',
-                                                zh: '等当前轮次完成后发送',
-                                              ),
+                                              label: context.l10n.cmpQueue,
+                                              subtitle: context.l10n.cmpWaitForCurrentTurnTo,
                                               selected: widget.delivery == 'queue',
                                             ),
                                           ],
@@ -1233,8 +1192,8 @@ class ComposerBarState extends State<ComposerBar> {
                                               Flexible(
                                                 child: Text(
                                                   widget.delivery == 'queue'
-                                                      ? tr(context, en: 'Queue', zh: '排队')
-                                                      : tr(context, en: 'Steer', zh: '即时插入'),
+                                                      ? context.l10n.cmpQueue
+                                                      : context.l10n.cmpSteer,
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
                                                   style: RuyiTextStyles.label.copyWith(
@@ -1297,48 +1256,44 @@ class ComposerBarState extends State<ComposerBar> {
                                             ),
                                           ),
                                         _ComposerPopoverMenu(
-                                          tooltip: tr(
-                                            context,
-                                            en: 'Reasoning effort: higher is slower, usually more stable',
-                                            zh: '推理强度：越高越慢，通常更稳定',
-                                          ),
+                                          tooltip: context.l10n.cmpReasoningEffortHigherIsSlower,
                                           enabled: state.activeSessionId != null,
                                           width: 196,
                                           alignRight: true,
                                           items: [
                                             _PopoverHeader(
-                                              tr(context, en: 'Reasoning effort', zh: '推理强度'),
+                                              context.l10n.cmpReasoningEffort,
                                             ),
                                             for (final opt in [
                                               (
                                                 'auto',
-                                                tr(context, en: 'Auto', zh: '自动'),
-                                                tr(context, en: 'Model default', zh: '按模型默认'),
+                                                context.l10n.cmpAuto,
+                                                context.l10n.cmpModelDefault,
                                               ),
                                               (
                                                 'off',
-                                                tr(context, en: 'Off', zh: '关闭'),
-                                                tr(context, en: 'Fastest reply', zh: '最快响应'),
+                                                context.l10n.cmpOff,
+                                                context.l10n.cmpFastestReply,
                                               ),
                                               (
                                                 'low',
-                                                tr(context, en: 'Low', zh: '低'),
-                                                tr(context, en: 'Light thinking', zh: '轻量思考'),
+                                                context.l10n.cmpLow,
+                                                context.l10n.cmpLightThinking,
                                               ),
                                               (
                                                 'medium',
-                                                tr(context, en: 'Medium', zh: '中'),
-                                                tr(context, en: 'Balanced depth', zh: '均衡推理'),
+                                                context.l10n.cmpMedium,
+                                                context.l10n.cmpBalancedDepth,
                                               ),
                                               (
                                                 'high',
-                                                tr(context, en: 'High', zh: '高'),
-                                                tr(context, en: 'Deep reasoning', zh: '深度思考'),
+                                                context.l10n.cmpHigh,
+                                                context.l10n.cmpDeepReasoning,
                                               ),
                                               (
                                                 'max',
-                                                tr(context, en: 'Max', zh: '最高'),
-                                                tr(context, en: 'Maximum budget', zh: '最大预算'),
+                                                context.l10n.cmpMax,
+                                                context.l10n.cmpMaximumBudget,
                                               ),
                                             ])
                                               _PopoverItem(
@@ -1354,20 +1309,16 @@ class ComposerBarState extends State<ComposerBar> {
                                           triggerBuilder: (open) {
                                             final valueLabel =
                                                 switch (state.thinkingLevel) {
-                                              'off' => tr(context, en: 'Off', zh: '关闭'),
-                                              'low' => tr(context, en: 'Low', zh: '低'),
-                                              'medium' => tr(context, en: 'Medium', zh: '中'),
-                                              'high' => tr(context, en: 'High', zh: '高'),
-                                              'max' => tr(context, en: 'Max', zh: '最高'),
-                                              _ => tr(context, en: 'Auto', zh: '自动'),
+                                              'off' => context.l10n.cmpOff,
+                                              'low' => context.l10n.cmpLow,
+                                              'medium' => context.l10n.cmpMedium,
+                                              'high' => context.l10n.cmpHigh,
+                                              'max' => context.l10n.cmpMax,
+                                              _ => context.l10n.cmpAuto,
                                             };
                                             final fullLabel = compactComposer
                                                 ? valueLabel
-                                                : tr(
-                                                    context,
-                                                    en: 'Reasoning: $valueLabel',
-                                                    zh: '推理：$valueLabel',
-                                                  );
+                                                : context.l10n.cmpReasoning((valueLabel).toString());
                                             return _ComposerChipShell(
                                               key: const ValueKey('composer_reasoning_chip'),
                                               maxWidth: 160,
@@ -1475,11 +1426,7 @@ class ComposerBarState extends State<ComposerBar> {
                                 Flexible(
                                   flex: 2,
                                   child: Tooltip(
-                                    message: tr(
-                                      context,
-                                      en: 'Switch workspace',
-                                      zh: '切换工作区',
-                                    ),
+                                    message: context.l10n.cmpSwitchWorkspace,
                                     child: _FocusRing(
                                       borderRadius:
                                           BorderRadius.circular(RuyiRadius.xs),
@@ -1609,19 +1556,21 @@ class ComposerBarState extends State<ComposerBar> {
                                   Flexible(
                                     child: Tooltip(
                                       message: metrics == null
-                                          ? tr(
-                                              context,
-                                              en:
-                                                  'Context window limit: ${ComposerBar.formatCompactTokens(contextLimit)} tok',
-                                              zh:
-                                                  '上下文窗口上限：${ComposerBar.formatCompactTokens(contextLimit)} tok',
-                                            )
-                                          : tr(
-                                              context,
-                                              en:
-                                                  'Turns: $turnsCount · Steps: $stepsCount · $tpsText\nIn: ${metrics.inputTokens} · Out: ${metrics.outputTokens} · Cache: ${metrics.cacheReadTokens} (${metrics.cacheReported ? '$cacheHitPct%' : 'n/a'})\nContext: $contextTokens / $contextLimit ($usagePct%) · Cost: \$${metrics.totalCostUsd.toStringAsFixed(4)}',
-                                              zh:
-                                                  '轮次：$turnsCount · 步数：$stepsCount · $tpsText\n输入：${metrics.inputTokens} · 输出：${metrics.outputTokens} · 缓存命中：${metrics.cacheReadTokens} (${metrics.cacheReported ? '$cacheHitPct%' : '未上报'})\n上下文：$contextTokens / $contextLimit ($usagePct%) · 费用：\$${metrics.totalCostUsd.toStringAsFixed(4)}',
+                                          ? context.l10n.cmpContextWindowLimitTok((ComposerBar.formatCompactTokens(contextLimit)).toString())
+                                          : context.l10n.cmpMetricsTooltip(
+                                              '$turnsCount',
+                                              '$stepsCount',
+                                              tpsText,
+                                              '${metrics.inputTokens}',
+                                              '${metrics.outputTokens}',
+                                              '${metrics.cacheReadTokens}',
+                                              metrics.cacheReported
+                                                  ? '$cacheHitPct%'
+                                                  : context.l10n.cmpCacheNotReported,
+                                              '$contextTokens',
+                                              '$contextLimit',
+                                              '$usagePct',
+                                              metrics.totalCostUsd.toStringAsFixed(4),
                                             ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -1669,13 +1618,7 @@ class ComposerBarState extends State<ComposerBar> {
                                                     totalTokensText,
                                                     cacheHitPct,
                                                   )
-                                                : tr(
-                                                    context,
-                                                    en:
-                                                        'Total $totalTokensText · Cache n/a',
-                                                    zh:
-                                                        '累计 $totalTokensText · 缓存未上报',
-                                                  ),
+                                                : context.l10n.cmpTotalCacheNA((totalTokensText).toString()),
                                             overflow: TextOverflow.ellipsis,
                                             maxLines: 1,
                                             style: RuyiTextStyles.caption

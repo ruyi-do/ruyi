@@ -10,7 +10,6 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
 import '../../../../core/utils/ansi_parser.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/code_highlighter.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
@@ -275,7 +274,7 @@ class _InspectorPaneState extends State<InspectorPane> {
                     const SizedBox(width: 4),
                     _NewTabButton(
                       key: const ValueKey('inspector_new_tab_btn'),
-                      tooltip: tr(context, en: 'New tab', zh: '新建标签页'),
+                      tooltip: context.l10n.inspShellNewTab,
                       onTap: _addNewTab,
                     ),
                   ],
@@ -380,19 +379,23 @@ class _InspectorTabPillState extends State<_InspectorTabPill> {
                 AnimatedOpacity(
                   duration: RuyiMotion.effective(context, RuyiMotion.instant),
                   opacity: (widget.selected || _hovered) ? 1.0 : 0.0,
-                  child: Tooltip(
-                    message: tr(context, en: 'Close tab', zh: '关闭标签页'),
-                    waitDuration: const Duration(milliseconds: 450),
-                    child: InkWell(
-                      borderRadius: RuyiRadius.radiusXs,
-                      hoverColor: palette.bgHover,
-                      onTap: widget.onClose,
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: HugeIcon(
-                          icon: RuyiIcons.close,
-                          size: 12,
-                          color: palette.textMuted,
+                  child: Semantics(
+                    button: true,
+                    label: context.l10n.inspShellCloseTab,
+                    child: Tooltip(
+                      message: context.l10n.inspShellCloseTab,
+                      waitDuration: const Duration(milliseconds: 450),
+                      child: InkWell(
+                        borderRadius: RuyiRadius.radiusXs,
+                        hoverColor: palette.bgHover,
+                        onTap: widget.onClose,
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: HugeIcon(
+                            icon: RuyiIcons.close,
+                            size: 12,
+                            color: palette.textMuted,
+                          ),
                         ),
                       ),
                     ),
@@ -427,15 +430,18 @@ class _NewTabButtonState extends State<_NewTabButton> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
+    return Semantics(
+      button: true,
+      label: widget.tooltip,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
           child: AnimatedContainer(
             duration: RuyiMotion.effective(context, RuyiMotion.instant),
             width: 28,
@@ -458,6 +464,7 @@ class _NewTabButtonState extends State<_NewTabButton> {
           ),
         ),
       ),
+    ),
     );
   }
 }

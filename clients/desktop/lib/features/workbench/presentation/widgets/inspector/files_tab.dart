@@ -158,8 +158,8 @@ class _FilesInspectorState extends State<_FilesInspector> {
   Future<void> _createEntry(String root, {required bool isDir}) async {
     final rel = await _promptPath(
       isDir
-          ? tr(context, en: 'New folder', zh: '新建文件夹')
-          : tr(context, en: 'New file', zh: '新建文件'),
+          ? context.l10n.filesTabNewFolder
+          : context.l10n.filesTabNewFile,
       hint: isDir ? 'src/components' : 'src/example.dart',
     );
     if (rel == null || !mounted) return;
@@ -180,7 +180,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
 
   Future<void> _renameEntry(String root, String fromPath) async {
     final toPath = await _promptPath(
-      tr(context, en: 'Rename / move', zh: '重命名 / 移动'),
+      context.l10n.filesTabRenameMove,
       initial: fromPath,
     );
     if (toPath == null || toPath == fromPath || !mounted) return;
@@ -202,12 +202,8 @@ class _FilesInspectorState extends State<_FilesInspector> {
   Future<void> _deleteEntry(String root, String relPath) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Delete "$relPath"?', zh: '删除“$relPath”？'),
-      message: tr(
-        context,
-        en: 'This permanently removes the file or directory from the workspace.',
-        zh: '这将从工作区永久删除该文件或文件夹。',
-      ),
+      title: context.l10n.filesTabDelete((relPath).toString()),
+      message: context.l10n.filesTabThisPermanentlyRemovesTheFile,
       confirmLabel: context.l10n.deleteAction,
       danger: true,
     );
@@ -287,7 +283,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                     onChanged: (_) => _scheduleLoad(root),
                     style: RuyiTextStyles.caption.copyWith(color: palette.textPrimary),
                     decoration: InputDecoration(
-                      hintText: tr(context, en: 'Filter files…', zh: '筛选文件…'),
+                      hintText: context.l10n.filesTabFilterFiles,
                       hintStyle: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                       isDense: true,
                       filled: true,
@@ -318,7 +314,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
               ),
               const SizedBox(width: 4),
               IconButton(
-                tooltip: tr(context, en: 'New file', zh: '新建文件'),
+                tooltip: context.l10n.filesTabNewFile,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
@@ -330,7 +326,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                 onPressed: root.isEmpty ? null : () => _createEntry(root, isDir: false),
               ),
               IconButton(
-                tooltip: tr(context, en: 'New folder', zh: '新建文件夹'),
+                tooltip: context.l10n.filesTabNewFolder,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
@@ -342,7 +338,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                 onPressed: root.isEmpty ? null : () => _createEntry(root, isDir: true),
               ),
               IconButton(
-                tooltip: tr(context, en: 'Refresh', zh: '刷新'),
+                tooltip: context.l10n.refreshAction,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
@@ -437,19 +433,11 @@ class _FilesInspectorState extends State<_FilesInspector> {
                       ? InspectorEmptyState(
                           icon: RuyiIcons.folder,
                           title: root.isEmpty
-                              ? tr(context, en: 'Open a workspace first', zh: '请先打开工作区')
-                              : tr(context, en: 'No matching files', zh: '没有匹配的文件'),
+                              ? context.l10n.filesTabOpenAWorkspaceFirst
+                              : context.l10n.filesTabNoMatchingFiles,
                           description: root.isEmpty
-                              ? tr(
-                                  context,
-                                  en: 'Choose a project folder to browse and edit files.',
-                                  zh: '选择一个项目目录以浏览和编辑文件。',
-                                )
-                              : tr(
-                                  context,
-                                  en: 'Try a different filter keyword or refresh.',
-                                  zh: '换个筛选关键词或点击刷新。',
-                                ),
+                              ? context.l10n.filesTabChooseAProjectFolderTo
+                              : context.l10n.filesTabTryADifferentFilterKeyword,
                         )
                       : Builder(
                           builder: (context) {
@@ -489,11 +477,7 @@ class _FilesInspectorState extends State<_FilesInspector> {
                                         );
                                     RuyiToast.show(
                                       context,
-                                      tr(
-                                        context,
-                                        en: 'Reference added to composer',
-                                        zh: '已把引用添加到输入框',
-                                      ),
+                                      context.l10n.filePreviewDlgReferenceAddedToComposer,
                                       kind: RuyiToastKind.success,
                                     );
                                   },
@@ -634,7 +618,7 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                 ),
               if (_hovered && !node.isDir)
                 Tooltip(
-                  message: tr(context, en: 'Add @ reference', zh: '添加 @ 引用'),
+                  message: context.l10n.filesTabAddReference,
                   child: InkWell(
                     borderRadius: RuyiRadius.radiusXs,
                     onTap: widget.onAddReference,
@@ -652,7 +636,7 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                 ),
               if (_hovered)
                 PopupMenuButton<String>(
-                  tooltip: tr(context, en: 'Actions', zh: '操作'),
+                  tooltip: context.l10n.cmddlgActions,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
                   icon: HugeIcon(
@@ -663,7 +647,7 @@ class _FileTreeRowState extends State<_FileTreeRow> {
                   itemBuilder: (_) => [
                     PopupMenuItem(
                       value: 'rename',
-                      child: Text(tr(context, en: 'Rename / move', zh: '重命名 / 移动')),
+                      child: Text(context.l10n.filesTabRenameMove),
                     ),
                     PopupMenuItem(
                       value: 'delete',
@@ -764,7 +748,7 @@ class _CommitMessageDialogState extends State<_CommitMessageDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        tr(context, en: 'Commit workspace changes', zh: '提交工作区更改'),
+        context.l10n.filesTabCommitWorkspaceChanges,
         style: RuyiTextStyles.title,
       ),
       content: SizedBox(
@@ -774,11 +758,7 @@ class _CommitMessageDialogState extends State<_CommitMessageDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              tr(
-                context,
-                en: 'Stages and commits all uncommitted changes in this session workspace. Review the Uncommitted diff first.',
-                zh: '将暂存并提交此会话工作区内的全部未提交改动；请先用「未提交」Diff 审查。',
-              ),
+              context.l10n.filesTabStagesAndCommitsAllUncommitted,
               style: RuyiTextStyles.bodySmall.copyWith(color: context.palette.textSecondary),
             ),
             const SizedBox(height: RuyiSpace.md),
@@ -788,7 +768,7 @@ class _CommitMessageDialogState extends State<_CommitMessageDialog> {
               minLines: 2,
               maxLines: 4,
               decoration: InputDecoration(
-                hintText: tr(context, en: 'Commit message', zh: '提交信息'),
+                hintText: context.l10n.filesTabCommitMessage,
                 isDense: true,
               ),
             ),
@@ -806,7 +786,7 @@ class _CommitMessageDialogState extends State<_CommitMessageDialog> {
             if (message.isEmpty) return;
             Navigator.of(context).pop(message);
           },
-          child: Text(tr(context, en: 'Commit', zh: '提交')),
+          child: Text(context.l10n.filesTabCommit),
         ),
       ],
     );

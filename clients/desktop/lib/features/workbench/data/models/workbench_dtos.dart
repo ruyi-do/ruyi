@@ -196,7 +196,7 @@ class WorkbenchDtos {
       approval: (json['approval'] as String?) ?? 'ask',
       route: (json['route'] as String?) ?? '',
       savedRules: rawRules
-          .whereType<Map>()
+          .whereType<Map<Object?, Object?>>()
           .map((e) => ruleFromJson(Map<String, dynamic>.from(e)))
           .toList(growable: false),
     );

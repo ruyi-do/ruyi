@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
 import '../cubit/auth_cubit.dart';
 import '../cubit/auth_state.dart';
@@ -126,7 +125,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
     });
     try {
       if (!sl.isRegistered<RuyiApiClientManager>()) {
-        throw StateError(tr(context, en: 'Host client is not configured', zh: '宿主客户端未配置'));
+        throw StateError(context.l10n.providerAuthDlgHostClientIsNotConfigured);
       }
       final apiKey = _controllers[providerId]!.text.trim();
       final provider = _providerFor(providerId);
@@ -339,11 +338,7 @@ class _ProviderAuthDialogState extends State<ProviderAuthDialog> {
                             endpoint: anthropic?.baseUrl.isNotEmpty == true
                                 ? anthropic!.baseUrl
                                 : 'https://api.anthropic.com',
-                            description: tr(
-                              context,
-                              en: 'Official Anthropic Messages API (Claude models).',
-                              zh: 'Anthropic 官方 Messages API（Claude 系列模型）。',
-                            ),
+                            description: context.l10n.providerAuthDlgOfficialAnthropicMessagesApiClaud,
                             modelCount: anthropic?.modelCount ?? 2,
                             statusLabel: _statusLabel(
                               context,
@@ -730,7 +725,7 @@ class _ProviderCard extends StatelessWidget {
                           color: palette.textSecondary,
                         ),
                   label: Text(
-                    tr(context, en: 'Test connection', zh: '测试连接'),
+                    context.l10n.testConnection,
                     style: RuyiTextStyles.label,
                   ),
                   style: OutlinedButton.styleFrom(

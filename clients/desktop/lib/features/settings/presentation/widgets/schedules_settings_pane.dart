@@ -5,7 +5,6 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 
@@ -159,7 +158,7 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
       final raw = res['schedules'];
       final entries = raw is List
           ? raw
-                .whereType<Map>()
+                .whereType<Map<Object?, Object?>>()
                 .map(
                   (e) => ScheduleConfigEntry.fromJson(
                     e.map((k, v) => MapEntry(k.toString(), v)),
@@ -224,7 +223,7 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
       _replaceEntry(saved);
       RuyiToast.show(
         context,
-        tr(context, en: 'Schedule saved', zh: '定时任务已保存'),
+        context.l10n.schedulesScheduleSaved,
         kind: RuyiToastKind.success,
       );
     } catch (e) {
@@ -281,12 +280,8 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
       RuyiToast.show(
         context,
         sessionId.isEmpty
-            ? tr(context, en: 'Schedule started', zh: '定时任务已触发')
-            : tr(
-                context,
-                en: 'Started session $sessionId',
-                zh: '已创建会话 $sessionId',
-              ),
+            ? context.l10n.schedulesScheduleStarted
+            : context.l10n.schedulesStartedSession((sessionId).toString()),
         kind: RuyiToastKind.success,
       );
     } catch (e) {
@@ -304,12 +299,8 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
   Future<void> _deleteSchedule(ScheduleConfigEntry entry) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Delete schedule?', zh: '删除定时任务？'),
-      message: tr(
-        context,
-        en: 'This removes the schedule immediately. Sessions it created are kept.',
-        zh: '将立即删除该定时任务，已创建的会话不会被删除。',
-      ),
+      title: context.l10n.schedulesDeleteSchedule,
+      message: context.l10n.schedulesThisRemovesTheScheduleImmediately,
       confirmLabel: context.l10n.deleteAction,
       danger: true,
     );
@@ -351,11 +342,7 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(
-                    context,
-                    en: 'Host API is not connected',
-                    zh: '宿主 API 未连接',
-                  ),
+                  context.l10n.pluginsViewHostApiIsNotConnected,
                   style: RuyiTextStyles.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: palette.textPrimary,
@@ -363,11 +350,7 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  tr(
-                    context,
-                    en: 'Connect to the host to manage scheduled tasks stored in ~/.ruyi/schedules.json.',
-                    zh: '连接宿主后即可管理 ~/.ruyi/schedules.json 中的定时任务。',
-                  ),
+                  context.l10n.schedulesConnectToTheHostTo,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -400,7 +383,7 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(context, en: 'Could not load schedules', zh: '无法读取定时任务'),
+                  context.l10n.schedulesCouldNotLoadSchedules,
                   style: RuyiTextStyles.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: palette.error,
@@ -422,7 +405,7 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
                     color: palette.textPrimary,
                   ),
                   label: Text(
-                    tr(context, en: 'Retry', zh: '重试'),
+                    context.l10n.retry,
                     style: RuyiTextStyles.label,
                   ),
                 ),
@@ -440,18 +423,14 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
           children: [
             Expanded(
               child: Text(
-                tr(
-                  context,
-                  en: 'Cron schedules create a new session and enqueue the prompt while ruyi-host is running.',
-                  zh: '定时任务在 ruyi-host 运行期间按 cron 创建新会话并投递提示词。',
-                ),
+                context.l10n.schedulesCronSchedulesCreateANew,
                 style: RuyiTextStyles.caption.copyWith(
                   color: palette.textSecondary,
                 ),
               ),
             ),
             IconButton(
-              tooltip: tr(context, en: 'Reload', zh: '刷新'),
+              tooltip: context.l10n.extReload,
               onPressed: _saving ? null : _load,
               icon: HugeIcon(
                 icon: RuyiIcons.refresh,
@@ -468,7 +447,7 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
                 color: Theme.of(context).colorScheme.onPrimary,
               ),
               label: Text(
-                tr(context, en: 'Add schedule', zh: '添加定时任务'),
+                context.l10n.schedulesAddSchedule,
                 style: RuyiTextStyles.label,
               ),
             ),
@@ -490,18 +469,14 @@ class _SchedulesSettingsPaneState extends State<SchedulesSettingsPane> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      tr(context, en: 'No scheduled tasks', zh: '尚未配置定时任务'),
+                      context.l10n.schedulesNoScheduledTasks,
                       style: RuyiTextStyles.body.copyWith(
                         color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      tr(
-                        context,
-                        en: 'Add a cron schedule to start recurring work automatically.',
-                        zh: '添加 cron 计划，让重复工作在指定时间自动开始。',
-                      ),
+                      context.l10n.schedulesAddACronScheduleTo,
                       textAlign: TextAlign.center,
                       style: RuyiTextStyles.caption.copyWith(
                         color: palette.textSecondary,
@@ -566,12 +541,12 @@ class _ScheduleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = entry.name.trim().isEmpty
-        ? tr(context, en: 'Untitled schedule', zh: '未命名任务')
+        ? context.l10n.schedulesUntitledSchedule
         : entry.name.trim();
     final next = _formatTimestamp(entry.nextRunAt);
     final last = _formatTimestamp(entry.lastRunAt);
     final workspace = entry.workspaceRoot.trim().isEmpty
-        ? tr(context, en: 'Default workspace', zh: '默认工作区')
+        ? context.l10n.schedulesDefaultWorkspace
         : entry.workspaceRoot.trim();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -655,32 +630,28 @@ class _ScheduleRow extends StatelessWidget {
                   children: [
                     if (entry.enabled && next.isNotEmpty)
                       Text(
-                        tr(context, en: 'Next $next', zh: '下次 $next'),
+                        context.l10n.schedulesNext((next).toString()),
                         style: RuyiTextStyles.caption.copyWith(
                           color: palette.textSecondary,
                         ),
                       )
                     else if (!entry.enabled)
                       Text(
-                        tr(context, en: 'Paused', zh: '已暂停'),
+                        context.l10n.schedulesPaused,
                         style: RuyiTextStyles.caption.copyWith(
                           color: palette.textMuted,
                         ),
                       ),
                     if (last.isNotEmpty)
                       Text(
-                        tr(context, en: 'Last $last', zh: '上次 $last'),
+                        context.l10n.schedulesLast((last).toString()),
                         style: RuyiTextStyles.caption.copyWith(
                           color: palette.textMuted,
                         ),
                       ),
                     if (entry.timezone.trim().isNotEmpty)
                       Text(
-                        tr(
-                          context,
-                          en: 'Zone ${entry.timezone.trim()}',
-                          zh: '时区 ${entry.timezone.trim()}',
-                        ),
+                        context.l10n.schedulesZone((entry.timezone.trim()).toString()),
                         style: RuyiTextStyles.caption.copyWith(
                           color: palette.textMuted,
                           fontFamily: RuyiTextStyles.monoFamily,
@@ -705,7 +676,7 @@ class _ScheduleRow extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           IconButton(
-            tooltip: tr(context, en: 'Run now', zh: '立即运行'),
+            tooltip: context.l10n.schedulesRunNow,
             onPressed: busy || running ? null : onRunNow,
             icon: running
                 ? const SizedBox(
@@ -724,7 +695,7 @@ class _ScheduleRow extends StatelessWidget {
             onChanged: busy ? null : onEnabledChanged,
           ),
           IconButton(
-            tooltip: tr(context, en: 'Edit schedule', zh: '编辑定时任务'),
+            tooltip: context.l10n.schedulesEditSchedule,
             onPressed: busy ? null : onEdit,
             icon: HugeIcon(
               icon: RuyiIcons.edit,
@@ -733,7 +704,7 @@ class _ScheduleRow extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: tr(context, en: 'Delete schedule', zh: '删除定时任务'),
+            tooltip: context.l10n.schedulesDeleteSchedule2,
             onPressed: busy ? null : onDelete,
             icon: HugeIcon(
               icon: RuyiIcons.delete,
@@ -796,23 +767,19 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
     final workspace = _workspaceCtrl.text.trim();
     if (cron.isEmpty) {
       setState(() {
-        _formError = tr(context, en: 'Cron must not be empty', zh: 'Cron 不能为空');
+        _formError = context.l10n.schedulesCronMustNotBeEmpty;
       });
       return;
     }
     if (prompt.isEmpty) {
       setState(() {
-        _formError = tr(context, en: 'Prompt must not be empty', zh: '提示词不能为空');
+        _formError = context.l10n.schedulesPromptMustNotBeEmpty;
       });
       return;
     }
     if (workspace.isNotEmpty && !workspace.startsWith('/')) {
       setState(() {
-        _formError = tr(
-          context,
-          en: 'Workspace root must be an absolute path',
-          zh: '工作区根目录必须是绝对路径',
-        );
+        _formError = context.l10n.schedulesWorkspaceRootMustBeAn;
       });
       return;
     }
@@ -840,8 +807,8 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
     return AlertDialog(
       title: Text(
         editing
-            ? tr(context, en: 'Edit schedule', zh: '编辑定时任务')
-            : tr(context, en: 'Add schedule', zh: '添加定时任务'),
+            ? context.l10n.schedulesEditSchedule
+            : context.l10n.schedulesAddSchedule,
       ),
       content: SizedBox(
         width: 560,
@@ -853,12 +820,8 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
               TextField(
                 controller: _nameCtrl,
                 decoration: InputDecoration(
-                  labelText: tr(context, en: 'Name (optional)', zh: '名称（可选）'),
-                  hintText: tr(
-                    context,
-                    en: 'Weekday standup summary',
-                    zh: '每日站会摘要',
-                  ),
+                  labelText: context.l10n.schedulesNameOptional,
+                  hintText: context.l10n.schedulesWeekdayStandupSummary,
                   isDense: true,
                 ),
               ),
@@ -873,11 +836,7 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
                         color: palette.textPrimary,
                       ),
                       decoration: InputDecoration(
-                        labelText: tr(
-                          context,
-                          en: 'Cron (minute hour day month weekday)',
-                          zh: 'Cron（分 时 日 月 周）',
-                        ),
+                        labelText: context.l10n.schedulesCronMinuteHourDayMonth,
                         hintText: '0 9 * * 1-5',
                         isDense: true,
                       ),
@@ -888,7 +847,7 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        tr(context, en: 'Enabled', zh: '启用'),
+                        context.l10n.extEnabled,
                         style: RuyiTextStyles.label.copyWith(
                           color: palette.textPrimary,
                         ),
@@ -908,22 +867,14 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
                   color: palette.textPrimary,
                 ),
                 decoration: InputDecoration(
-                  labelText: tr(
-                    context,
-                    en: 'Timezone (optional IANA name)',
-                    zh: '时区（可选 IANA 名称）',
-                  ),
+                  labelText: context.l10n.schedulesTimezoneOptionalIanaName,
                   hintText: 'Asia/Shanghai',
                   isDense: true,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
-                tr(
-                  context,
-                  en: 'Cron is evaluated in this timezone. Leave empty to use the host local timezone.',
-                  zh: 'Cron 按该时区计算；留空表示使用宿主本地时区。',
-                ),
+                context.l10n.schedulesCronIsEvaluatedInThis,
                 style: RuyiTextStyles.caption.copyWith(
                   color: palette.textSecondary,
                 ),
@@ -932,11 +883,7 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
               TextField(
                 controller: _workspaceCtrl,
                 decoration: InputDecoration(
-                  labelText: tr(
-                    context,
-                    en: 'Workspace root (optional absolute path)',
-                    zh: '工作区根目录（可选绝对路径）',
-                  ),
+                  labelText: context.l10n.schedulesWorkspaceRootOptionalAbsolutePath,
                   hintText: widget.defaultWorkspaceRoot.isEmpty
                       ? '/Users/me/project'
                       : widget.defaultWorkspaceRoot,
@@ -945,11 +892,7 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                tr(
-                  context,
-                  en: 'Leave empty to use the host default workspace.',
-                  zh: '留空表示使用宿主默认工作区。',
-                ),
+                context.l10n.schedulesLeaveEmptyToUseThe,
                 style: RuyiTextStyles.caption.copyWith(
                   color: palette.textSecondary,
                 ),
@@ -960,7 +903,7 @@ class _ScheduleEditorDialogState extends State<_ScheduleEditorDialog> {
                 minLines: 5,
                 maxLines: 10,
                 decoration: InputDecoration(
-                  labelText: tr(context, en: 'Prompt', zh: '提示词'),
+                  labelText: context.l10n.schedulesPrompt,
                   alignLabelWithHint: true,
                 ),
               ),

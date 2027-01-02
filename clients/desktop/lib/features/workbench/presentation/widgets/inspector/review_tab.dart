@@ -424,14 +424,10 @@ class _DiffInspectorState extends State<_DiffInspector> {
     final at = lineNo != null ? '$path:$lineNo' : path;
     final text = await showRuyiTextPromptDialog(
       context: context,
-      title: tr(context, en: 'Review comment', zh: '评审评论'),
+      title: context.l10n.reviewTabReviewComment,
       titleStyle: RuyiTextStyles.title,
       subtitle: at,
-      hintText: tr(
-        context,
-        en: 'Describe the issue or follow-up…',
-        zh: '描述问题或后续动作…',
-      ),
+      hintText: context.l10n.reviewTabDescribeTheIssueOrFollow,
       width: 420,
       minLines: 2,
       maxLines: 5,
@@ -445,7 +441,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
     if (mounted) {
       RuyiToast.show(
         context,
-        tr(context, en: 'Review comment saved', zh: '评审评论已保存'),
+        context.l10n.reviewTabReviewCommentSaved,
         kind: RuyiToastKind.success,
       );
     }
@@ -465,7 +461,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
         );
     RuyiToast.show(
       context,
-      tr(context, en: 'Comment added to composer', zh: '评论已添加到输入框'),
+      context.l10n.reviewTabCommentAddedToComposer,
       kind: RuyiToastKind.success,
     );
   }
@@ -473,7 +469,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
   void _sendAllCommentsToChat() {
     if (_comments.isEmpty) return;
     final buf = StringBuffer(
-      tr(context, en: 'Review comments:\n', zh: '评审意见：\n'),
+      context.l10n.reviewTabReviewComments,
     );
     for (final comment in _comments) {
       final at = comment.line != null ? '${comment.path}:${comment.line}' : comment.path;
@@ -482,11 +478,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
     context.read<WorkbenchBloc>().add(WorkbenchDraftAppended(buf.toString()));
     RuyiToast.show(
       context,
-      tr(
-        context,
-        en: '${_comments.length} review comments added to composer',
-        zh: '已将 ${_comments.length} 条评审意见添加到输入框',
-      ),
+      context.l10n.reviewTabReviewCommentsAddedToComposer((_comments.length).toString()),
       kind: RuyiToastKind.success,
     );
   }
@@ -494,13 +486,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
   Future<void> _confirmRevertFile(String path, String snapshotId) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Revert this file?', zh: '回滚该文件？'),
-      message: tr(
-        context,
-        en: 'Stages a revert of "$path" to snapshot ${snapshotId.substring(0, snapshotId.length.clamp(0, 12))}. Other files stay unchanged; you can cancel before committing.',
-        zh: '将把“$path”暂存回滚到快照 ${snapshotId.substring(0, snapshotId.length.clamp(0, 12))}，其他文件保持不变；提交前可以取消。',
-      ),
-      confirmLabel: tr(context, en: 'Stage file revert', zh: '暂存回滚'),
+      title: context.l10n.reviewTabRevertThisFile,
+      message: context.l10n.reviewTabStagesARevertOfTo((path).toString(), (snapshotId.substring(0, snapshotId.length.clamp(0, 12))).toString()),
+      confirmLabel: context.l10n.reviewTabStageFileRevert,
       danger: true,
     );
     if (!ok || !mounted) return;
@@ -522,13 +510,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
     final base = wt.baseBranch.isEmpty ? 'base' : wt.baseBranch;
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Merge worktree back?', zh: '合并 Worktree 回基线？'),
-      message: tr(
-        context,
-        en: 'Merge ${wt.branch} into $base in ${wt.repoRoot}. The main repository must be clean and checked out on $base; conflicts are rejected before touching it.',
-        zh: '将分支 ${wt.branch} 合并回 $base（主仓库：${wt.repoRoot}）。主仓库需干净且位于 $base；有冲突会在改动前被拒绝。',
-      ),
-      confirmLabel: tr(context, en: 'Merge', zh: '合并'),
+      title: context.l10n.reviewTabMergeWorktreeBack,
+      message: context.l10n.reviewTabMergeIntoInTheMain((wt.branch).toString(), (base).toString(), (wt.repoRoot).toString()),
+      confirmLabel: context.l10n.reviewTabMerge,
     );
     if (!ok || !context.mounted) return;
     context.read<WorkbenchBloc>().add(const WorkbenchWorktreeMergeRequested());
@@ -542,23 +526,15 @@ class _DiffInspectorState extends State<_DiffInspector> {
   ) {
     final scope = state.session.diffScope;
     final title = switch (scope) {
-      'turn' => tr(context, en: 'No files changed in this turn', zh: '本轮未修改任何文件'),
-      'session' => tr(
-          context,
-          en: 'No file changes in this session',
-          zh: '本会话暂无文件变更',
-        ),
-      _ => tr(context, en: 'No uncommitted changes', zh: '工作区没有未提交变更'),
+      'turn' => context.l10n.reviewTabNoFilesChangedInThis,
+      'session' => context.l10n.reviewTabNoFileChangesInThis,
+      _ => context.l10n.reviewTabNoUncommittedChanges,
     };
     final showSwitchToWorktree = scope != 'worktree' && worktreeDirtyCount > 0;
     return InspectorEmptyState(
       icon: RuyiIcons.fileDiff,
       title: title,
-      description: tr(
-        context,
-        en: 'Switch scope above, or review changes in another scope.',
-        zh: '可切换上方范围，或查看其他范围的改动。',
-      ),
+      description: context.l10n.reviewTabSwitchScopeAboveOrReview,
       actions: [
         if (showSwitchToWorktree)
           FilledButton(
@@ -578,11 +554,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                   .add(const WorkbenchDiffScopeChanged(scope: 'worktree'));
             },
             child: Text(
-              tr(
-                context,
-                en: 'View uncommitted ($worktreeDirtyCount)',
-                zh: '查看未提交变更 ($worktreeDirtyCount)',
-              ),
+              context.l10n.reviewTabViewUncommitted((worktreeDirtyCount).toString()),
             ),
           ),
       ],
@@ -782,7 +754,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                   ),
                 ),
                 IconButton(
-                  tooltip: tr(context, en: 'Add comment to chat', zh: '把评论加入对话'),
+                  tooltip: context.l10n.reviewTabAddCommentToChat,
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                   padding: EdgeInsets.zero,
@@ -938,10 +910,10 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                     ? null
                                     : () => _confirmMergeWorktree(context, activeWorktree),
                                 child: Text(
-                                  tr(
-                                    context,
-                                    en: 'Merge into ${activeWorktree.baseBranch.isEmpty ? 'base' : activeWorktree.baseBranch}',
-                                    zh: '合并回 ${activeWorktree.baseBranch.isEmpty ? '基线' : activeWorktree.baseBranch}',
+                                  context.l10n.reviewTabMergeIntoBranch(
+                                    activeWorktree.baseBranch.isEmpty
+                                        ? context.l10n.reviewTabBaseBranchFallback
+                                        : activeWorktree.baseBranch,
                                   ),
                                 ),
                               ),
@@ -1005,8 +977,8 @@ class _DiffInspectorState extends State<_DiffInspector> {
                       const SizedBox(width: 8),
                       Tooltip(
                         message: canCommit
-                            ? tr(context, en: 'Commit workspace changes', zh: '提交工作区更改')
-                            : tr(context, en: 'No uncommitted changes to commit', zh: '没有可提交的未提交改动'),
+                            ? context.l10n.filesTabCommitWorkspaceChanges
+                            : context.l10n.reviewTabNoUncommittedChangesToCommit,
                         child: downgradeCommit
                             ? OutlinedButton(
                                 style: OutlinedButton.styleFrom(
@@ -1025,7 +997,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                 onPressed:
                                     canCommit ? () => _openCommitDialog(context) : null,
                                 child: Text(
-                                  tr(context, en: 'Commit changes', zh: '提交更改'),
+                                  context.l10n.reviewTabCommitChanges,
                                 ),
                               )
                             : FilledButton(
@@ -1046,7 +1018,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                 onPressed:
                                     canCommit ? () => _openCommitDialog(context) : null,
                                 child: Text(
-                                  tr(context, en: 'Commit changes', zh: '提交更改'),
+                                  context.l10n.reviewTabCommitChanges,
                                 ),
                               ),
                       ),
@@ -1065,9 +1037,9 @@ class _DiffInspectorState extends State<_DiffInspector> {
                     child: Row(
                       children: [
                         for (final opt in [
-                          ('turn', tr(context, en: 'This turn', zh: '本轮')),
-                          ('session', tr(context, en: 'Session', zh: '本会话')),
-                          ('worktree', tr(context, en: 'Uncommitted', zh: '未提交')),
+                          ('turn', context.l10n.reviewTabThisTurn),
+                          ('session', context.l10n.reviewTabSession),
+                          ('worktree', context.l10n.reviewTabUncommitted),
                         ])
                           Expanded(
                             child: InkWell(
@@ -1151,11 +1123,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                                 children: [
                                                   Expanded(
                                                     child: Text(
-                                                      tr(
-                                                        context,
-                                                        en: 'Snapshot history',
-                                                        zh: '快照历史',
-                                                      ),
+                                                      context.l10n.reviewTabSnapshotHistory,
                                                       maxLines: 1,
                                                       overflow: TextOverflow.ellipsis,
                                                       style: RuyiTextStyles.caption
@@ -1195,11 +1163,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                             Flexible(
                                               flex: 2,
                                               child: Text(
-                                                tr(
-                                                  context,
-                                                  en: 'No snapshots',
-                                                  zh: '暂无快照',
-                                                ),
+                                                context.l10n.reviewTabNoSnapshots,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 textAlign: TextAlign.right,
@@ -1235,7 +1199,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                           const SizedBox(width: 6),
                                           Expanded(
                                             child: Text(
-                                              tr(context, en: 'Snapshot history', zh: '快照历史'),
+                                              context.l10n.reviewTabSnapshotHistory,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: RuyiTextStyles.sectionHeader.copyWith(
@@ -1312,11 +1276,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                                                 );
                                                                 RuyiToast.show(
                                                                   context,
-                                                                  tr(
-                                                                    context,
-                                                                    en: 'Snapshot ID copied',
-                                                                    zh: '已复制快照 ID',
-                                                                  ),
+                                                                  context.l10n.reviewTabSnapshotIdCopied,
                                                                   kind: RuyiToastKind.success,
                                                                   duration: const Duration(
                                                                     milliseconds: 1400,
@@ -1409,11 +1369,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                         Tooltip(
                                           message: allowSplit
                                               ? l10n.splitMode
-                                              : tr(
-                                                  context,
-                                                  en: 'Widen the panel (≥ 560px) to use split diff',
-                                                  zh: '拉宽面板（≥ 560px）以使用分栏对比',
-                                                ),
+                                              : context.l10n.reviewTabWidenThePanel560pxTo,
                                           child: _CompactSegment(
                                             label: l10n.splitMode,
                                             selected: effectiveSplitMode,
@@ -1451,11 +1407,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                       const SizedBox(width: 6),
                                       Expanded(
                                         child: Text(
-                                          tr(
-                                            context,
-                                            en: 'Diff output was truncated (1 MB limit). Review the rest in your editor or narrow the scope.',
-                                            zh: 'Diff 输出已截断（上限 1 MB）。请在编辑器中查看其余内容或缩小范围。',
-                                          ),
+                                          context.l10n.reviewTabDiffOutputWasTruncated1,
                                           style: RuyiTextStyles.caption.copyWith(
                                             color: palette.textPrimary,
                                           ),
@@ -1545,11 +1497,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                                 Padding(
                                   padding: const EdgeInsets.only(left: 4, bottom: 4),
                                   child: Text(
-                                    tr(
-                                      context,
-                                      en: 'Untracked files (${untrackedPaths.length})',
-                                      zh: '未跟踪文件（${untrackedPaths.length}）',
-                                    ),
+                                    context.l10n.reviewTabUntrackedFiles((untrackedPaths.length).toString()),
                                     style: RuyiTextStyles.caption.copyWith(
                                       fontWeight: FontWeight.w600,
                                       color: palette.textSecondary,
@@ -1658,11 +1606,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        tr(
-                          context,
-                          en: '${_comments.length} review ${_comments.length == 1 ? 'comment' : 'comments'}',
-                          zh: '已暂存 ${_comments.length} 条评审意见',
-                        ),
+                        context.l10n.reviewTabCommentsCount(_comments.length),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: RuyiTextStyles.caption.copyWith(
@@ -1688,7 +1632,7 @@ class _DiffInspectorState extends State<_DiffInspector> {
                       ),
                       onPressed: _sendAllCommentsToChat,
                       child: Text(
-                        tr(context, en: 'Send to chat', zh: '发送到对话'),
+                        context.l10n.reviewTabSendToChat,
                       ),
                     ),
                   ],
@@ -1820,7 +1764,7 @@ class _ReviewFileHeaderRow extends StatelessWidget {
             ),
           ),
           PopupMenuButton<String>(
-            tooltip: tr(context, en: 'File actions', zh: '文件操作'),
+            tooltip: context.l10n.reviewTabFileActions,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
             icon: HugeIcon(
@@ -1832,20 +1776,20 @@ class _ReviewFileHeaderRow extends StatelessWidget {
               if (revertSnapshotId != null)
                 PopupMenuItem(
                   value: 'revert',
-                  child: Text(tr(context, en: 'Revert file to snapshot', zh: '回滚该文件到快照')),
+                  child: Text(context.l10n.reviewTabRevertFileToSnapshot),
                 ),
               PopupMenuItem(
                 value: 'copy',
-                child: Text(tr(context, en: 'Copy file diff', zh: '复制文件 Diff')),
+                child: Text(context.l10n.reviewTabCopyFileDiff),
               ),
               PopupMenuItem(
                 value: 'comment',
-                child: Text(tr(context, en: 'Add review comment', zh: '添加评审评论')),
+                child: Text(context.l10n.reviewTabAddReviewComment),
               ),
               if (fullPath != null)
                 PopupMenuItem(
                   value: 'preview',
-                  child: Text(tr(context, en: 'Preview file', zh: '预览文件')),
+                  child: Text(context.l10n.reviewTabPreviewFile),
                 ),
               if (fullPath != null)
                 PopupMenuItem(
@@ -1868,7 +1812,7 @@ class _ReviewFileHeaderRow extends StatelessWidget {
                   );
                   RuyiToast.show(
                     context,
-                    tr(context, en: 'File diff copied', zh: '已复制文件 Diff'),
+                    context.l10n.reviewTabFileDiffCopied,
                     kind: RuyiToastKind.success,
                   );
                 case 'comment':
@@ -2144,7 +2088,7 @@ class _DiffLineRowState extends State<_DiffLineRow> {
             ),
             if (widget.onComment != null && showActions)
               Tooltip(
-                message: tr(context, en: 'Add review comment', zh: '添加评审评论'),
+                message: context.l10n.reviewTabAddReviewComment,
                 child: InkWell(
                   onTap: widget.onComment,
                   borderRadius: RuyiRadius.radiusXs,

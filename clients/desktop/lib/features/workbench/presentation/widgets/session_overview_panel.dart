@@ -8,7 +8,6 @@ import 'package:path/path.dart' as p;
 import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../../domain/repositories/workbench_repository.dart';
@@ -286,7 +285,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
               Padding(
                 padding: EdgeInsets.fromLTRB(hPad + 4, widget.compact ? 8 : 8, hPad + 4, 4),
                 child: Text(
-                  tr(context, en: 'Overview', zh: '概览'),
+                  context.l10n.overviewTab,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textMuted,
                     fontWeight: FontWeight.w600,
@@ -453,7 +452,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                   Row(
                     children: [
                       Text(
-                        tr(context, en: 'Skills & MCP', zh: 'Skills 与 MCP'),
+                        context.l10n.sessionOverviewPnlSkillsMcp,
                         style: RuyiTextStyles.caption.copyWith(
                           color: palette.textMuted,
                           fontWeight: FontWeight.w600,
@@ -468,11 +467,7 @@ class _SessionOverviewContentState extends State<SessionOverviewContent> {
                   const SizedBox(height: 6),
                   if (usedSkills.isEmpty && activeMcp.isEmpty)
                     Text(
-                      tr(
-                        context,
-                        en: 'No skills used or MCP connected yet',
-                        zh: '暂无已使用技能或已连接 MCP',
-                      ),
+                      context.l10n.sessionOverviewPnlNoSkillsUsedOrMcp,
                       style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                     ),
                   for (final skill in usedSkills.take(5))
@@ -862,7 +857,7 @@ class _ContextUsageSection extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          tr(context, en: 'Context usage', zh: '上下文占用'),
+          context.l10n.sessionOverviewPnlContextUsage,
           style: RuyiTextStyles.caption.copyWith(
             color: palette.textMuted,
             fontWeight: FontWeight.w600,
@@ -919,13 +914,7 @@ class _ContextUsageSection extends StatelessWidget {
                         ),
                         if (totalTokens > 0)
                           TextSpan(
-                            text: tr(
-                              context,
-                              en:
-                                  ' · total ${ComposerBar.formatCompactTokens(totalTokens)}',
-                              zh:
-                                  ' · 累计 ${ComposerBar.formatCompactTokens(totalTokens)}',
-                            ),
+                            text: context.l10n.sessionOverviewPnlTotal((ComposerBar.formatCompactTokens(totalTokens)).toString()),
                             style: RuyiTextStyles.caption.copyWith(
                               color: palette.textMuted,
                               fontFeatures: const [FontFeature.tabularFigures()],
@@ -980,7 +969,7 @@ class _ContextUsageSection extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        tr(context, en: 'Turn activity', zh: '本轮活动'),
+                        context.l10n.sessionOverviewPnlTurnActivity,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: RuyiTextStyles.caption.copyWith(
@@ -990,11 +979,7 @@ class _ContextUsageSection extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Tooltip(
-                      message: tr(
-                        context,
-                        en: 'Each bar is one turn; height is token usage; colors split cache read, new input, and output.',
-                        zh: '每根柱代表一轮；柱高为该轮 token 用量，颜色区分缓存读取、新增输入与输出。',
-                      ),
+                      message: context.l10n.sessionOverviewPnlEachBarIsOneTurn,
                       child: HugeIcon(
                         icon: RuyiIcons.info,
                         size: 12,
@@ -1014,7 +999,7 @@ class _ContextUsageSection extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        tr(context, en: 'Timeline', zh: '时间线'),
+                        context.l10n.sessionOverviewPnlTimeline,
                         style: RuyiTextStyles.caption.copyWith(
                           color: palette.textSecondary,
                           fontWeight: FontWeight.w500,
@@ -1069,17 +1054,17 @@ class _ContextUsageSection extends StatelessWidget {
               _TurnLegendDot(
                 palette: palette,
                 color: palette.accent,
-                label: tr(context, en: 'Cache read', zh: '缓存读取'),
+                label: context.l10n.contextBreakdownDlgCacheRead,
               ),
               _TurnLegendDot(
                 palette: palette,
                 color: palette.blue,
-                label: tr(context, en: 'New input', zh: '新增输入'),
+                label: context.l10n.sessionOverviewPnlNewInput,
               ),
               _TurnLegendDot(
                 palette: palette,
                 color: palette.success,
-                label: tr(context, en: 'Output', zh: '输出'),
+                label: context.l10n.outputAction,
               ),
             ],
           ),
@@ -1091,15 +1076,15 @@ class _ContextUsageSection extends StatelessWidget {
           children: [
             _ContextFootStat(
               value: '$toolCount',
-              label: tr(context, en: 'tools', zh: '工具'),
+              label: context.l10n.sessionOverviewPnlTools,
             ),
             _ContextFootStat(
               value: '$skillsCount',
-              label: tr(context, en: 'skills', zh: '技能'),
+              label: context.l10n.sessionOverviewPnlSkills,
             ),
             _ContextFootStat(
               value: '$turnCount',
-              label: tr(context, en: 'turns', zh: '轮次'),
+              label: context.l10n.sessionOverviewPnlTurns,
             ),
           ],
         ),
@@ -1130,35 +1115,15 @@ class _TurnMiniBar extends StatelessWidget {
 
     final compactTotal = ComposerBar.formatCompactTokens(total);
     final parts = <String>[
-      tr(
-        context,
-        en: 'Turn ${stats.turnIndex} · $compactTotal tok',
-        zh: '第 ${stats.turnIndex} 轮 · $compactTotal token',
-      ),
+      context.l10n.sessionOverviewPnlTurnTok((stats.turnIndex).toString(), (compactTotal).toString()),
       if (c > 0)
-        tr(
-          context,
-          en: 'cache ${ComposerBar.formatCompactTokens(c)}',
-          zh: '缓存 ${ComposerBar.formatCompactTokens(c)}',
-        ),
+        context.l10n.sessionOverviewPnlCache((ComposerBar.formatCompactTokens(c)).toString()),
       if (i > 0)
-        tr(
-          context,
-          en: 'in ${ComposerBar.formatCompactTokens(i)}',
-          zh: '输入 ${ComposerBar.formatCompactTokens(i)}',
-        ),
+        context.l10n.sessionOverviewPnlIn((ComposerBar.formatCompactTokens(i)).toString()),
       if (o > 0)
-        tr(
-          context,
-          en: 'out ${ComposerBar.formatCompactTokens(o)}',
-          zh: '输出 ${ComposerBar.formatCompactTokens(o)}',
-        ),
+        context.l10n.sessionOverviewPnlOut((ComposerBar.formatCompactTokens(o)).toString()),
       if (stats.effectCount > 0)
-        tr(
-          context,
-          en: '${stats.effectCount} effects',
-          zh: '${stats.effectCount} 项副作用',
-        ),
+        context.l10n.sessionOverviewPnlEffects((stats.effectCount).toString()),
     ];
 
     return Tooltip(
@@ -1262,12 +1227,12 @@ void _showTraceTimelineDialog(BuildContext context, WorkbenchState state) {
     builder: (ctx) {
       final palette = ctx.palette;
       return AlertDialog(
-        title: Text(tr(ctx, en: 'Execution Trace', zh: '执行轨迹')),
+        title: Text(ctx.l10n.sessionOverviewPnlExecutionTrace),
         content: SizedBox(
           width: 440,
           child: reversed.isEmpty
               ? Text(
-                  tr(ctx, en: 'No turn trace recorded yet.', zh: '暂无轮次轨迹记录。'),
+                  ctx.l10n.sessionOverviewPnlNoTurnTraceRecordedYet,
                   style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                 )
               : ConstrainedBox(
@@ -1288,7 +1253,7 @@ void _showTraceTimelineDialog(BuildContext context, WorkbenchState state) {
                         if (t.durationMs != null)
                           '${(t.durationMs! / 1000).toStringAsFixed(1)}s',
                         if (t.cacheHitPercent != null)
-                          '${t.cacheHitPercent!.toStringAsFixed(0)}% ${tr(ctx, en: 'cache', zh: '缓存')}',
+                          '${t.cacheHitPercent!.toStringAsFixed(0)}% ${ctx.l10n.sessionOverviewPnlCache2}',
                         if (t.costUsd != null) '\$${t.costUsd!.toStringAsFixed(4)}',
                       ];
                       return Padding(

@@ -1311,7 +1311,7 @@ class EventProjector {
               (data['steps'] as List?);
           if (rawList != null) {
             nextPlanSteps = rawList
-                .whereType<Map>()
+                .whereType<Map<Object?, Object?>>()
                 .map((m) => PlanStep.fromMap(Map<String, dynamic>.from(m)))
                 .where((s) => s.title.isNotEmpty)
                 .toList(growable: false);

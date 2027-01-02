@@ -5,7 +5,6 @@ import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../domain/entities/workbench_entities.dart';
@@ -183,8 +182,8 @@ class TopToolbar extends StatelessWidget {
                                     const SizedBox(width: 4),
                                     Text(
                                       activeSession.mode == 'replay'
-                                          ? tr(context, en: 'Replay', zh: '回放')
-                                          : tr(context, en: 'Dry-run', zh: '预演'),
+                                          ? context.l10n.modeReplay
+                                          : context.l10n.modeDryRun,
                                       style: RuyiTextStyles.micro.copyWith(
                                         fontWeight: FontWeight.w600,
                                         color: palette.textSecondary,
@@ -225,7 +224,7 @@ class TopToolbar extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 5),
                                     Text(
-                                      tr(context, en: 'Running', zh: '运行中'),
+                                      context.l10n.sbRunning,
                                       style: RuyiTextStyles.micro.copyWith(
                                         fontWeight: FontWeight.w600,
                                         color: palette.accent,
@@ -338,8 +337,8 @@ class TopToolbar extends StatelessWidget {
                                     value: 'audit',
                                     child: Text(
                                       wbState.showAuditCards
-                                          ? tr(context, en: 'Hide audit trail', zh: '隐藏审计轨迹')
-                                          : tr(context, en: 'Show audit trail', zh: '显示审计轨迹'),
+                                          ? context.l10n.topToolbarHideAuditTrail
+                                          : context.l10n.topToolbarShowAuditTrail,
                                     ),
                                   ),
                                   PopupMenuItem(value: 'reveal', child: Text(l10n.revealInFinder)),

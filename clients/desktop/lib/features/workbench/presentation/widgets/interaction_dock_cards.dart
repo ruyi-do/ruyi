@@ -74,23 +74,27 @@ class _CopyResourceButtonState extends State<_CopyResourceButton> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final tip = _copied
-        ? tr(context, en: 'Copied', zh: '已复制')
-        : tr(context, en: 'Copy resource', zh: '复制内容');
-    return Tooltip(
-      message: tip,
-      child: InkWell(
-        onTap: _copy,
-        borderRadius: RuyiRadius.radiusXs,
-        hoverColor: palette.bgHover,
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: AnimatedSwitcher(
-            duration: RuyiMotion.effective(context, RuyiMotion.instant),
-            child: HugeIcon(
-              key: ValueKey(_copied),
-              icon: _copied ? RuyiIcons.check : RuyiIcons.copy,
-              size: 13,
-              color: _copied ? palette.success : palette.textMuted,
+        ? context.l10n.interactionDockCardsCopied
+        : context.l10n.interactionDockCardsCopyResource;
+    return Semantics(
+      button: true,
+      label: tip,
+      child: Tooltip(
+        message: tip,
+        child: InkWell(
+          onTap: _copy,
+          borderRadius: RuyiRadius.radiusXs,
+          hoverColor: palette.bgHover,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: AnimatedSwitcher(
+              duration: RuyiMotion.effective(context, RuyiMotion.instant),
+              child: HugeIcon(
+                key: ValueKey(_copied),
+                icon: _copied ? RuyiIcons.check : RuyiIcons.copy,
+                size: 13,
+                color: _copied ? palette.success : palette.textMuted,
+              ),
             ),
           ),
         ),
@@ -157,12 +161,12 @@ class _ApprovalCardState extends State<_ApprovalCard> {
         toolLower.contains('webfetch');
     final isHighRisk = isExecOrDelete || isNetwork;
     final riskLabel = isExecOrDelete
-        ? tr(context, en: 'Risk: exec/delete', zh: '风险：执行/删除')
+        ? context.l10n.interactionDockCardsRiskExecDelete
         : isNetwork
-            ? tr(context, en: 'Risk: network', zh: '风险：联网')
+            ? context.l10n.interactionDockCardsRiskNetwork
             : isWrite
-                ? tr(context, en: 'Risk: write', zh: '风险：写入')
-                : tr(context, en: 'Risk: review', zh: '需确认');
+                ? context.l10n.interactionDockCardsRiskWrite
+                : context.l10n.interactionDockCardsRiskReview;
     final riskColor = isHighRisk ? palette.error : palette.warning;
     final riskBg = isHighRisk ? palette.errorBg : palette.warningBg;
     final riskBorder = isHighRisk ? palette.errorBorder : palette.warningBorder;
@@ -245,7 +249,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    '${tr(context, en: 'Reason', zh: '原因')}: ${a.reason!.trim()}',
+                    '${context.l10n.interactionDockCardsReason}: ${a.reason!.trim()}',
                     style: RuyiTextStyles.caption.copyWith(
                       
                       height: 1.35,
@@ -392,8 +396,8 @@ class _QuestionPromptRowState extends State<_QuestionPromptRow> {
               if (q.options.length > 1)
                 IconButton(
                   tooltip: _multi
-                      ? tr(context, en: 'Single choice', zh: '单选')
-                      : tr(context, en: 'Multi-select', zh: '多选'),
+                      ? context.l10n.interactionDockCardsSingleChoice
+                      : context.l10n.interactionDockCardsMultiSelect,
                   icon: HugeIcon(
                     icon: _multi
                         ? RuyiIcons.checkSquare

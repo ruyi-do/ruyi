@@ -10,7 +10,6 @@ import 'package:path/path.dart' as p;
 import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/code_highlighter.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../domain/repositories/workbench_repository.dart';
@@ -126,7 +125,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
         if (!mounted) return;
         setState(() {
           _loading = false;
-          _error = tr(context, en: 'File not found on disk', zh: '磁盘上未找到该文件');
+          _error = context.l10n.inspFileViewerFileNotFoundOnDisk;
         });
         return;
       }
@@ -169,13 +168,9 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
     if (_editing && _editCtrl.text != (_text ?? '')) {
       final discard = await showRuyiConfirmDialog(
         context,
-        title: tr(context, en: 'Discard unsaved changes?', zh: '放弃未保存的改动？'),
-        message: tr(
-          context,
-          en: 'You have unsaved edits in "${p.basename(widget.relativePath)}".',
-          zh: '“${p.basename(widget.relativePath)}”中有未保存的编辑内容。',
-        ),
-        confirmLabel: tr(context, en: 'Discard', zh: '放弃'),
+        title: context.l10n.inspFileViewerDiscardUnsavedChanges,
+        message: context.l10n.inspFileViewerYouHaveUnsavedEditsIn((p.basename(widget.relativePath)).toString()),
+        confirmLabel: context.l10n.inspFileViewerDiscard,
         danger: true,
       );
       if (!discard || !mounted) return;
@@ -201,7 +196,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
       });
       RuyiToast.show(
         context,
-        tr(context, en: 'File saved', zh: '文件已保存'),
+        context.l10n.inspFileViewerFileSaved,
         kind: RuyiToastKind.success,
       );
     } catch (e) {
@@ -209,7 +204,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
       setState(() => _saving = false);
       RuyiToast.show(
         context,
-        tr(context, en: 'Save failed: $e', zh: '保存失败：$e'),
+        context.l10n.inspFileViewerSaveFailed((e).toString()),
         kind: RuyiToastKind.error,
       );
     }
@@ -231,7 +226,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
           child: Row(
             children: [
               IconButton(
-                tooltip: tr(context, en: 'Back to files', zh: '返回文件列表'),
+                tooltip: context.l10n.inspFileViewerBackToFiles,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
@@ -310,7 +305,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                 ),
                 if (canEdit)
                   IconButton(
-                    tooltip: tr(context, en: 'Edit inline', zh: '行内编辑'),
+                    tooltip: context.l10n.inspFileViewerEditInline,
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                     style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
@@ -379,7 +374,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                     onPressed: () => widget.onOpenInPreview!(
                       (path: widget.relativePath, content: _text!),
                     ),
-                    child: Text(tr(context, en: 'Preview', zh: '预览')),
+                    child: Text(context.l10n.pluginsViewPreview),
                   ),
                 ],
                 const SizedBox(width: 2),
@@ -394,14 +389,14 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                           );
                       RuyiToast.show(
                         context,
-                        tr(context, en: 'Reference added to composer', zh: '已把引用添加到输入框'),
+                        context.l10n.filePreviewDlgReferenceAddedToComposer,
                         kind: RuyiToastKind.success,
                       );
                     },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       child: Text(
-                        tr(context, en: 'Add to chat', zh: '添加到对话'),
+                        context.l10n.filePreviewDlgAddToChat,
                         style: RuyiTextStyles.caption.copyWith(
                           fontWeight: FontWeight.w600,
                           color: palette.accent,
@@ -411,7 +406,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                   ),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: tr(context, en: 'File actions', zh: '文件操作'),
+                  tooltip: context.l10n.reviewTabFileActions,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                   icon: HugeIcon(
@@ -426,7 +421,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                     ),
                     PopupMenuItem(
                       value: 'dialog',
-                      child: Text(tr(context, en: 'Open in dialog', zh: '放大预览')),
+                      child: Text(context.l10n.inspFileViewerOpenInDialog),
                     ),
                     PopupMenuItem(
                       value: 'editor',
@@ -473,11 +468,7 @@ class _InspectorFileViewerState extends State<InspectorFileViewer> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    tr(
-                      context,
-                      en: 'Preview truncated at 200 KB (read-only)',
-                      zh: '仅预览前 200 KB 内容（只读）',
-                    ),
+                    context.l10n.inspFileViewerPreviewTruncatedAt200Kb,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: RuyiTextStyles.caption.copyWith(color: palette.warning),

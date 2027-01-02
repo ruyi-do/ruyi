@@ -613,28 +613,16 @@ class _TimelinePaneState extends State<TimelinePane> {
                           children: [
                             for (final item in [
                               (
-                                tr(context, en: 'Explain this repo', zh: '解释当前仓库'),
-                                tr(
-                                  context,
-                                  en: 'Explain the structure of this repository and its key entry points.',
-                                  zh: '解释当前仓库的目录结构和关键入口文件。',
-                                ),
+                                context.l10n.tlPaneExplainThisRepo,
+                                context.l10n.tlPaneExplainTheStructureOfThis,
                               ),
                               (
-                                tr(context, en: 'Review uncommitted changes', zh: '检查未提交改动'),
-                                tr(
-                                  context,
-                                  en: 'Review the uncommitted changes in this workspace and call out risks.',
-                                  zh: '检查当前工作区未提交的改动并指出潜在风险。',
-                                ),
+                                context.l10n.tlPaneReviewUncommittedChanges,
+                                context.l10n.tlPaneReviewTheUncommittedChangesIn,
                               ),
                               (
-                                tr(context, en: 'Run tests and diagnose', zh: '跑测试并定位失败'),
-                                tr(
-                                  context,
-                                  en: 'Find the relevant test command, run it, and diagnose any failures.',
-                                  zh: '找到相关的测试命令并运行，定位任何失败原因。',
-                                ),
+                                context.l10n.tlPaneRunTestsAndDiagnose,
+                                context.l10n.tlPaneFindTheRelevantTestCommand,
                               ),
                             ])
                               ActionChip(
@@ -652,25 +640,21 @@ class _TimelinePaneState extends State<TimelinePane> {
                         children: [
                           _OnboardHint(
                             keys: '⌘N',
-                            label: tr(context, en: 'New session', zh: '新建会话'),
+                            label: context.l10n.newRealSession,
                           ),
                           _OnboardHint(
                             keys: '⌘K',
-                            label: tr(context, en: 'Command center', zh: '命令中心'),
+                            label: context.l10n.tlPaneCommandCenter,
                           ),
                           _OnboardHint(
                             keys: '⌘O',
-                            label: tr(context, en: 'Open workspace', zh: '打开工作区'),
+                            label: context.l10n.tlPaneOpenWorkspace,
                           ),
                         ],
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        tr(
-                          context,
-                          en: 'Tip: real turns run in your workspace with shadow-git snapshots; use /dry-run to simulate or /replay to reuse recorded effects.',
-                          zh: '提示：real 模式会在工作区真实执行并自动记录 Shadow-Git 快照；使用 /dry-run 预演，或 /replay 回放已记录的效应。',
-                        ),
+                        context.l10n.tlPaneTipRealTurnsRunIn,
                         textAlign: TextAlign.center,
                         style: RuyiTextStyles.caption.copyWith( height: 1.45, color: palette.textMuted),
                       ),
@@ -788,11 +772,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                         if (filtering && dedupedCards.isEmpty) {
                           return Center(
                             child: Text(
-                              tr(
-                                context,
-                                en: 'No messages match "$_searchQuery"',
-                                zh: '没有匹配“$_searchQuery”的消息',
-                              ),
+                              context.l10n.tlPaneNoMessagesMatch((_searchQuery).toString()),
                               style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                             ),
                           );
@@ -1048,11 +1028,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                       decoration: InputDecoration(
                                         isDense: true,
                                         border: InputBorder.none,
-                                        hintText: tr(
-                                          context,
-                                          en: 'Search in conversation…',
-                                          zh: '搜索当前会话…',
-                                        ),
+                                        hintText: context.l10n.tlPaneSearchInConversation,
                                         hintStyle: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
                                       ),
                                       onChanged: _onSearchChanged,
@@ -1075,22 +1051,14 @@ class _TimelinePaneState extends State<TimelinePane> {
                                         _SearchNavButton(
                                           key: const ValueKey('timeline-search-prev'),
                                           icon: RuyiIcons.chevronUp,
-                                          tooltip: tr(
-                                            context,
-                                            en: 'Previous match',
-                                            zh: '上一个匹配',
-                                          ),
+                                          tooltip: context.l10n.tlPanePreviousMatch,
                                           enabled: searchHitCount > 0,
                                           onTap: () => _stepSearchHit(-1),
                                         ),
                                         _SearchNavButton(
                                           key: const ValueKey('timeline-search-next'),
                                           icon: RuyiIcons.chevronDown,
-                                          tooltip: tr(
-                                            context,
-                                            en: 'Next match',
-                                            zh: '下一个匹配',
-                                          ),
+                                          tooltip: context.l10n.tlPaneNextMatch,
                                           enabled: searchHitCount > 0,
                                           onTap: () => _stepSearchHit(1),
                                         ),
@@ -1381,7 +1349,7 @@ class _TimelinePaneState extends State<TimelinePane> {
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
-                                        tr(context, en: 'Review', zh: '审查'),
+                                        context.l10n.inspTabSpecReview,
                                         style: RuyiTextStyles.caption.copyWith(
                                           color: palette.textPrimary,
                                           fontWeight: FontWeight.w500,

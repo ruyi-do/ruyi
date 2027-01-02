@@ -2,7 +2,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/ruyi_theme.dart';
-import '../utils/app_strings.dart';
 
 /// Standard dialog header matching SettingsDialog chrome.
 class RuyiDialogHeader extends StatelessWidget {
@@ -35,7 +34,7 @@ class RuyiDialogHeader extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: tr(context, en: 'Close', zh: '关闭'),
+            tooltip: context.l10n.close,
             onPressed: onClose,
             icon: HugeIcon(
               icon: RuyiIcons.close,

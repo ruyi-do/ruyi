@@ -1,27 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 
 Future<void> showWorkbenchKeyboardShortcutsDialog(BuildContext context) async {
   final l10n = context.l10n;
   final rows = <(String, String)>[
     ('⌘N', l10n.newSession),
     ('⌘K', l10n.commandPaletteMenu),
-    ('⌘F', tr(context, en: 'Search in conversation', zh: '会话内搜索')),
+    ('⌘F', context.l10n.keyboardShortcutsDlgSearchInConversation),
     ('⌘O', l10n.openWorkspace),
     ('⌘,', l10n.preferencesMenu),
     ('⇧⌘K', l10n.providerKeysMenu),
-    ('⌘1–⌘5', tr(context, en: 'Inspector: New Tab / Review / Terminal / Files / Browser', zh: '检查器：新标签 / 审阅 / 终端 / 文件 / 浏览器')),
+    ('⌘1–⌘5', context.l10n.keyboardShortcutsDlgInspectorNewTabReviewTermina),
     ('⌘\\', l10n.toggleSidebar),
     ('⇧⌘I', l10n.toggleInspector),
-    ('⌘J', tr(context, en: 'Toggle inspector', zh: '切换检查器')),
-    ('⌥Space', tr(context, en: 'Global quick composer', zh: '全局快速输入')),
+    ('⌘J', context.l10n.keyboardShortcutsDlgToggleInspector),
+    ('⌥Space', context.l10n.keyboardShortcutsDlgGlobalQuickComposer),
     ('⌘.', l10n.interruptTurn),
-    ('⌥A', tr(context, en: 'Allow the first pending approval', zh: '允许首个待审批')),
-    ('⌥⇧A', tr(context, en: 'Always allow the first pending approval', zh: '总是允许首个待审批')),
-    ('⌥D', tr(context, en: 'Deny the first pending approval', zh: '拒绝首个待审批')),
-    ('⌘/ ', tr(context, en: 'Shortcut help', zh: '快捷键帮助')),
+    ('⌥A', context.l10n.keyboardShortcutsDlgAllowTheFirstPendingApproval),
+    ('⌥⇧A', context.l10n.keyboardShortcutsDlgAlwaysAllowTheFirstPending),
+    ('⌥D', context.l10n.keyboardShortcutsDlgDenyTheFirstPendingApproval),
+    ('⌘/ ', context.l10n.keyboardShortcutsDlgShortcutHelp),
   ];
   await showDialog<void>(
     context: context,
@@ -30,7 +29,7 @@ Future<void> showWorkbenchKeyboardShortcutsDialog(BuildContext context) async {
       return AlertDialog(
         backgroundColor: palette.bgCanvas,
         surfaceTintColor: Colors.transparent,
-        title: Text(tr(ctx, en: 'Keyboard shortcuts', zh: '键盘快捷键')),
+        title: Text(ctx.l10n.keyboardShortcutsDlgKeyboardShortcuts),
         content: SizedBox(
           width: 460,
           child: SingleChildScrollView(

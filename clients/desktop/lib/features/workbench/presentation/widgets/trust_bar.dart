@@ -49,9 +49,9 @@ class TurnTrustBar extends StatelessWidget {
             icon: RuyiIcons.copy,
             confirmedIcon: RuyiIcons.check,
             tooltip: hasMessage
-                ? tr(context, en: 'Copy response', zh: '复制回复')
-                : tr(context, en: 'Copy turn summary', zh: '复制本轮摘要'),
-            confirmedTooltip: tr(context, en: 'Copied', zh: '已复制'),
+                ? context.l10n.trustBarCopyResponse
+                : context.l10n.trustBarCopyTurnSummary,
+            confirmedTooltip: context.l10n.interactionDockCardsCopied,
             onTap: () {
               Clipboard.setData(
                 ClipboardData(text: hasMessage ? messageText! : summary),
@@ -59,8 +59,8 @@ class TurnTrustBar extends StatelessWidget {
               RuyiToast.show(
                 context,
                 hasMessage
-                    ? tr(context, en: 'Copied', zh: '已复制')
-                    : tr(context, en: 'Turn summary copied', zh: '已复制本轮摘要'),
+                    ? context.l10n.interactionDockCardsCopied
+                    : context.l10n.trustBarTurnSummaryCopied,
                 kind: RuyiToastKind.success,
               );
             },
@@ -69,13 +69,13 @@ class TurnTrustBar extends StatelessWidget {
             _FooterIconButton(
               icon: RuyiIcons.fileAlt,
               confirmedIcon: RuyiIcons.check,
-              tooltip: tr(context, en: 'Copy turn summary', zh: '复制本轮摘要'),
-              confirmedTooltip: tr(context, en: 'Turn summary copied', zh: '已复制本轮摘要'),
+              tooltip: context.l10n.trustBarCopyTurnSummary,
+              confirmedTooltip: context.l10n.trustBarTurnSummaryCopied,
               onTap: () {
                 Clipboard.setData(ClipboardData(text: summary));
                 RuyiToast.show(
                   context,
-                  tr(context, en: 'Turn summary copied', zh: '已复制本轮摘要'),
+                  context.l10n.trustBarTurnSummaryCopied,
                   kind: RuyiToastKind.success,
                 );
               },
@@ -83,13 +83,13 @@ class TurnTrustBar extends StatelessWidget {
           if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
             _FooterIconButton(
               icon: RuyiIcons.gitCompare,
-              tooltip: tr(context, en: 'Open turn diff', zh: '查看本轮 Diff'),
+              tooltip: context.l10n.trustBarOpenTurnDiff,
               onTap: onOpenDiffTab,
             ),
           if (s.endSeq != null && s.endSeq! >= 0)
             _FooterIconButton(
               icon: RuyiIcons.gitBranch,
-              tooltip: tr(context, en: 'Fork from here', zh: '从此处分叉'),
+              tooltip: context.l10n.forkAtMessage,
               onTap: () => context
                   .read<WorkbenchBloc>()
                   .add(WorkbenchForkAtSeq(s.endSeq!)),
@@ -97,14 +97,14 @@ class TurnTrustBar extends StatelessWidget {
           if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
             _FooterIconButton(
               icon: RuyiIcons.undo,
-              tooltip: tr(context, en: 'Rollback to before this turn', zh: '回滚到本轮之前'),
+              tooltip: context.l10n.trustBarRollbackToBeforeThisTurn,
               hoverColor: palette.warning,
               onTap: () => _confirmRollback(context, s.snapshotId!),
             )
           else if (s.revertTargetSeq != null && s.revertTargetSeq! >= 0)
             _FooterIconButton(
               icon: RuyiIcons.undo,
-              tooltip: tr(context, en: 'Rollback to before this turn', zh: '回滚到本轮之前'),
+              tooltip: context.l10n.trustBarRollbackToBeforeThisTurn,
               hoverColor: palette.warning,
               onTap: () => _confirmRollbackSeq(context, s.revertTargetSeq!),
             ),
@@ -133,11 +133,7 @@ class TurnTrustBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        tr(
-                          context,
-                          en: '${compactTokens(s.totalTokens)} tok',
-                          zh: '用量 ${compactTokens(s.totalTokens)} tok',
-                        ),
+                        context.l10n.trustBarTok((compactTokens(s.totalTokens)).toString()),
                         style: RuyiTextStyles.caption.copyWith(
                           
                           height: 1.2,
@@ -170,12 +166,8 @@ class TurnTrustBar extends StatelessWidget {
               waitDuration: const Duration(milliseconds: 250),
               child: Text(
                 s.cacheHitPercent != null
-                    ? tr(
-                        context,
-                        en: 'Cache ${s.cacheHitPercent!.round()}%',
-                        zh: '缓存 ${s.cacheHitPercent!.round()}%',
-                      )
-                    : tr(context, en: 'Cache n/a', zh: '缓存未上报'),
+                    ? context.l10n.trustBarCache((s.cacheHitPercent!.round()).toString())
+                    : context.l10n.trustBarCacheNA,
                 style: RuyiTextStyles.caption.copyWith(
                   
                   height: 1.2,
@@ -193,13 +185,9 @@ class TurnTrustBar extends StatelessWidget {
   Future<void> _confirmRollback(BuildContext context, String snapshotId) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Rollback workspace?', zh: '回滚工作区？'),
-      message: tr(
-        context,
-        en: 'This stages a revert of workspace files to snapshot ${_shortId(snapshotId)}. You can review and commit or cancel the revert before it finalizes.',
-        zh: '这将把工作区文件暂存回滚到快照 ${_shortId(snapshotId)}。提交前你仍可检查并提交或取消回滚。',
-      ),
-      confirmLabel: tr(context, en: 'Stage rollback', zh: '暂存回滚'),
+      title: context.l10n.trustBarRollbackWorkspace,
+      message: context.l10n.trustBarThisStagesARevertOf((_shortId(snapshotId)).toString()),
+      confirmLabel: context.l10n.trustBarStageRollback,
       danger: true,
     );
     if (!ok || !context.mounted) return;
@@ -209,13 +197,9 @@ class TurnTrustBar extends StatelessWidget {
   Future<void> _confirmRollbackSeq(BuildContext context, int seq) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Rollback workspace?', zh: '回滚工作区？'),
-      message: tr(
-        context,
-        en: 'This stages a revert to event #$seq. You can review and commit or cancel before it finalizes.',
-        zh: '这将暂存回滚到事件 #$seq。提交前你仍可检查并提交或取消。',
-      ),
-      confirmLabel: tr(context, en: 'Stage rollback', zh: '暂存回滚'),
+      title: context.l10n.trustBarRollbackWorkspace,
+      message: context.l10n.trustBarThisStagesARevertTo((seq).toString()),
+      confirmLabel: context.l10n.trustBarStageRollback,
       danger: true,
     );
     if (!ok || !context.mounted) return;
@@ -224,36 +208,20 @@ class TurnTrustBar extends StatelessWidget {
 
   String _tooltipDetails(BuildContext context, TurnTrustStats s) {
     final lines = <String>[
-      tr(context, en: 'Turn ${s.turnIndex}', zh: '第 ${s.turnIndex} 轮'),
+      context.l10n.trustBarTurn((s.turnIndex).toString()),
       if (s.model != null && s.model!.isNotEmpty) s.model!,
       if (s.inputTokens != null || s.outputTokens != null)
-        tr(
-          context,
-          en: 'Input ${compactTokens(s.inputTokens ?? 0)} · Output ${compactTokens(s.outputTokens ?? 0)}',
-          zh: '输入 ${compactTokens(s.inputTokens ?? 0)} · 输出 ${compactTokens(s.outputTokens ?? 0)}',
-        ),
+        context.l10n.trustBarInputOutput((compactTokens(s.inputTokens ?? 0)).toString(), (compactTokens(s.outputTokens ?? 0)).toString()),
       if (s.cacheHitPercent != null)
-        tr(
-          context,
-          en: 'Cache ${s.cacheHitPercent!.clamp(0, 100).toStringAsFixed(0)}%',
-          zh: '缓存命中 ${s.cacheHitPercent!.clamp(0, 100).toStringAsFixed(0)}%',
-        )
+        context.l10n.trustBarCache2((s.cacheHitPercent!.clamp(0, 100).toStringAsFixed(0)).toString())
       else if (s.inputTokens != null && s.inputTokens! > 0)
-        tr(context, en: 'Cache not reported by provider', zh: '缓存命中未上报'),
+        context.l10n.trustBarCacheNotReportedByProvider,
       if (s.durationMs != null)
-        tr(
-          context,
-          en: 'Duration ${(s.durationMs! / 1000).toStringAsFixed(1)}s',
-          zh: '耗时 ${(s.durationMs! / 1000).toStringAsFixed(1)}s',
-        ),
+        context.l10n.trustBarDurationS(((s.durationMs! / 1000).toStringAsFixed(1)).toString()),
       if (s.costUsd != null && s.costUsd! > 0)
         '\$${s.costUsd!.toStringAsFixed(4)}',
       if (s.snapshotId != null && s.snapshotId!.isNotEmpty)
-        tr(
-          context,
-          en: 'Snapshot ${_shortId(s.snapshotId!)}',
-          zh: '快照 ${_shortId(s.snapshotId!)}',
-        ),
+        context.l10n.trustBarSnapshot((_shortId(s.snapshotId!)).toString()),
     ];
     return lines.join('\n');
   }

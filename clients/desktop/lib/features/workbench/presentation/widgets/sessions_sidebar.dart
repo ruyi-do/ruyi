@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
@@ -134,11 +133,11 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
                   title: Text(
-                    tr(context, en: 'Also remove worktree', zh: '同时移除 worktree'),
+                    context.l10n.sbAlsoRemoveWorktree,
                     style: RuyiTextStyles.body,
                   ),
                   subtitle: Text(
-                    tr(context, en: 'Refused while it has uncommitted changes', zh: '有未提交更改时会拒绝清理'),
+                    context.l10n.sbRefusedWhileItHasUncommitted,
                     style: RuyiTextStyles.caption,
                   ),
                 ),
@@ -174,7 +173,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
       title: l10n.rename,
       initialValue:
           session.title.isNotEmpty ? session.title : session.sessionId,
-      hintText: tr(context, en: 'Session title', zh: '会话标题'),
+      hintText: context.l10n.sbSessionTitle,
       cancelLabel: l10n.cancel,
       confirmLabel: l10n.save,
     );
@@ -318,11 +317,11 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                 PopupMenuItem(value: 'dry-run', child: Text(l10n.newDryRunSession)),
                                 PopupMenuItem(
                                   value: 'replay',
-                                  child: Text(tr(context, en: 'New replay session', zh: '新建回放会话')),
+                                  child: Text(context.l10n.cmddlgNewReplaySession),
                                 ),
                                 PopupMenuItem(
                                   value: 'worktree',
-                                  child: Text(tr(context, en: 'New Worktree session…', zh: '新建 Worktree 会话…')),
+                                  child: Text(context.l10n.sbNewWorktreeSession),
                                 ),
                               ],
                             ),
@@ -346,11 +345,7 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           icon: RuyiIcons.search,
                           label: _searching ? l10n.hideSearch : l10n.search,
                           shortcut: _searching ? 'esc' : null,
-                          tooltip: tr(
-                            context,
-                            en: 'Filters the session list only; press ⌘K for global search',
-                            zh: '仅筛选左侧会话列表；全局搜索用 ⌘K',
-                          ),
+                          tooltip: context.l10n.sbFiltersTheSessionListOnly,
                           onTap: () {
                             if (_searching) {
                               _closeSearch();
@@ -420,17 +415,17 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                           for (final opt in [
                             (
                               _SessionListFilter.all,
-                              tr(context, en: 'All', zh: '全部'),
+                              context.l10n.pluginsViewAll,
                               allCount,
                             ),
                             (
                               _SessionListFilter.running,
-                              tr(context, en: 'Running', zh: '运行中'),
+                              context.l10n.sbRunning,
                               runningCount,
                             ),
                             (
                               _SessionListFilter.unread,
-                              tr(context, en: 'Unread', zh: '未读'),
+                              context.l10n.sbUnread,
                               unreadCount,
                             ),
                           ])
@@ -614,8 +609,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                     query.isNotEmpty
                                         ? l10n.noMatchingSessions
                                         : _filter == _SessionListFilter.running
-                                            ? tr(context, en: 'No running sessions', zh: '没有运行中的会话')
-                                            : tr(context, en: 'No unread sessions', zh: '没有未读会话'),
+                                            ? context.l10n.sbNoRunningSessions
+                                            : context.l10n.sbNoUnreadSessions,
                                     textAlign: TextAlign.center,
                                     style: RuyiTextStyles.caption.copyWith(
                                       color: palette.textMuted,
@@ -640,8 +635,8 @@ class _SessionsSidebarState extends State<SessionsSidebar> {
                                     },
                                     child: Text(
                                       query.isNotEmpty
-                                          ? tr(context, en: 'Clear filters', zh: '清除筛选')
-                                          : tr(context, en: 'Show all', zh: '显示全部'),
+                                          ? context.l10n.sbClearFilters
+                                          : context.l10n.sbShowAll,
                                       style: RuyiTextStyles.caption.copyWith(
                                         fontWeight: FontWeight.w500,
                                         color: palette.textPrimary,

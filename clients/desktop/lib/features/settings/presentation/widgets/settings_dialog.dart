@@ -10,7 +10,6 @@ import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
@@ -210,11 +209,11 @@ class _SettingsDialogState extends State<SettingsDialog> {
   String _sectionTitle(BuildContext context, _SettingsSection section) {
     final l10n = context.l10n;
     return switch (section) {
-      _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
-      _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
-      _SettingsSection.extensions => tr(context, en: 'Extensions', zh: '扩展'),
-      _SettingsSection.hooks => tr(context, en: 'Hook', zh: 'Hook'),
-      _SettingsSection.schedules => tr(context, en: 'Schedules', zh: '定时任务'),
+      _SettingsSection.general => context.l10n.settingsdlgGeneral,
+      _SettingsSection.appearance => context.l10n.settingsdlgAppearance,
+      _SettingsSection.extensions => context.l10n.settingsdlgExtensions,
+      _SettingsSection.hooks => context.l10n.settingsdlgHook,
+      _SettingsSection.schedules => context.l10n.settingsdlgSchedules,
       _SettingsSection.keys => l10n.providersSection,
       _SettingsSection.updates => l10n.updatesSection,
     };
@@ -283,11 +282,11 @@ class _SettingsSidebar extends StatelessWidget {
                         _SettingsSection.updates => RuyiIcons.update,
                       },
                       label: switch (section) {
-                        _SettingsSection.general => tr(context, en: 'General', zh: '通用'),
-                        _SettingsSection.appearance => tr(context, en: 'Appearance', zh: '外观'),
-                        _SettingsSection.extensions => tr(context, en: 'Extensions', zh: '扩展'),
-                        _SettingsSection.hooks => tr(context, en: 'Hook', zh: 'Hook'),
-                        _SettingsSection.schedules => tr(context, en: 'Schedules', zh: '定时任务'),
+                        _SettingsSection.general => context.l10n.settingsdlgGeneral,
+                        _SettingsSection.appearance => context.l10n.settingsdlgAppearance,
+                        _SettingsSection.extensions => context.l10n.settingsdlgExtensions,
+                        _SettingsSection.hooks => context.l10n.settingsdlgHook,
+                        _SettingsSection.schedules => context.l10n.settingsdlgSchedules,
                         _SettingsSection.keys => l10n.providersSection,
                         _SettingsSection.updates => l10n.updatesSection,
                       },
@@ -322,11 +321,7 @@ class _SettingsSidebar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             child: Text(
-              tr(
-                context,
-                en: 'Changes are saved automatically',
-                zh: '更改会自动保存',
-              ),
+              context.l10n.settingsdlgChangesAreSavedAutomatically,
               style: RuyiTextStyles.caption.copyWith(color: palette.textMuted),
             ),
           ),
@@ -483,8 +478,8 @@ class _GeneralPane extends StatelessWidget {
                 palette: palette,
                 value: state.updateChannel,
                 items: [
-                  ('stable', RuyiIcons.verified, tr(context, en: 'Stable', zh: '稳定版')),
-                  ('preview', RuyiIcons.test, tr(context, en: 'Preview', zh: '预览版')),
+                  ('stable', RuyiIcons.verified, context.l10n.settingsdlgStable),
+                  ('preview', RuyiIcons.test, context.l10n.settingsdlgPreview),
                 ],
                 onChanged: cubit.setUpdateChannel,
               ),
@@ -523,7 +518,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       if (injected == null && !sl.isRegistered<RuyiApiClientManager>()) {
         setState(() {
           _busy = false;
-          _status = tr(context, en: 'Host is not configured', zh: '宿主未配置');
+          _status = context.l10n.settingsdlgHostIsNotConfigured;
           _statusOk = false;
         });
         return;
@@ -577,10 +572,12 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       setState(() {
         _busy = false;
         _statusOk = true;
-        _summary = tr(
-          context,
-          en: 'host ${health['version'] ?? '?'} · kernel ${kernelOk ? 'ok' : 'missing'} · $sessionsCount sessions · $blobCount blobs$capSuffix',
-          zh: '宿主 ${health['version'] ?? '?'} · 内核 ${kernelOk ? '正常' : '缺失'} · $sessionsCount 个会话 · $blobCount 个对象$capSuffix',
+        _summary = context.l10n.settingsHealthSummary(
+          '${health['version'] ?? '?'}',
+          kernelOk ? context.l10n.settingsKernelOk : context.l10n.settingsKernelMissing,
+          '$sessionsCount',
+          '$blobCount',
+          capSuffix,
         );
         _providerSummary = providerSummary;
         _status = null;
@@ -600,11 +597,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
     final ok = await showRuyiConfirmDialog(
       context,
       title: context.l10n.clearUnusedBlobs,
-      message: tr(
-        context,
-        en: 'Unused cache files under ~/.ruyi/blobs will be deleted. Session events are not modified.',
-        zh: '将删除 ~/.ruyi/blobs 下不再被任何事件引用的缓存文件，不会修改会话事件记录。',
-      ),
+      message: context.l10n.settingsdlgUnusedCacheFilesUnderRuyi,
       confirmLabel: context.l10n.clearUnusedBlobs,
       danger: true,
     );
@@ -620,11 +613,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
       setState(() {
         _busy = false;
         _statusOk = true;
-        _status = tr(
-          context,
-          en: 'Deleted $count unused cache files',
-          zh: '已清理 $count 个无用缓存文件',
-        );
+        _status = context.l10n.settingsdlgDeletedUnusedCacheFiles((count).toString());
       });
     } catch (e) {
       if (!mounted) return;
@@ -659,7 +648,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
     if (!mounted) return;
     RuyiToast.show(
       context,
-      tr(context, en: 'Diagnostics copied (no secrets included)', zh: '已复制诊断报告（不含密钥）'),
+      context.l10n.settingsdlgDiagnosticsCopiedNoSecretsIncluded,
       kind: RuyiToastKind.success,
     );
   }
@@ -711,7 +700,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     child: Text(
-                      tr(context, en: 'Run health check', zh: '环境自检'),
+                      context.l10n.settingsdlgRunHealthCheck,
                       style: RuyiTextStyles.label,
                     ),
                   ),
@@ -733,7 +722,7 @@ class _DataDiagnosticsCardState extends State<_DataDiagnosticsCard> {
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     child: Text(
-                      tr(context, en: 'Copy diagnostics', zh: '复制诊断报告'),
+                      context.l10n.settingsdlgCopyDiagnostics,
                       style: RuyiTextStyles.label,
                     ),
                   ),
@@ -776,8 +765,8 @@ String _formatProviderHealthSummary(
   final routing = raw['routing'];
   final healthRaw = raw['health'];
   final entries = healthRaw is List
-      ? healthRaw.whereType<Map>().toList(growable: false)
-      : const <Map>[];
+      ? healthRaw.whereType<Map<Object?, Object?>>().toList(growable: false)
+      : const <Map<Object?, Object?>>[];
   final routingParts = <String>[];
   if (routing is Map) {
     final retries = routing['maxRetries'] ?? 0;
@@ -805,20 +794,12 @@ String _formatProviderHealthSummary(
   }
   if (shown.length > 3) detail.add('+${shown.length - 3} more');
   final healthPart = entries.isEmpty
-      ? tr(context, en: 'no failures recorded', zh: '暂无失败记录')
+      ? context.l10n.settingsdlgNoFailuresRecorded
       : degraded.isEmpty
-          ? tr(
-              context,
-              en: 'all ${entries.length} tracked healthy',
-              zh: '已追踪 ${entries.length} 个模型均正常',
-            )
-          : tr(
-              context,
-              en: '${degraded.length}/${entries.length} degraded',
-              zh: '${degraded.length}/${entries.length} 个模型异常',
-            );
+          ? context.l10n.settingsdlgAllTrackedHealthy((entries.length).toString())
+          : context.l10n.settingsdlgDegraded((degraded.length).toString(), (entries.length).toString());
   final labels = <String>[
-    tr(context, en: 'providers', zh: '模型路由'),
+    context.l10n.settingsdlgProviders,
     healthPart,
     if (detail.isNotEmpty) detail.join('; '),
     if (routingParts.isNotEmpty) routingParts.join(' · '),
@@ -946,7 +927,7 @@ class _KeysPane extends StatelessWidget {
                 color: palette.textPrimary,
               ),
               label: Text(
-                tr(context, en: 'Add provider', zh: '添加供应商'),
+                context.l10n.settingsdlgAddProvider,
                 style: RuyiTextStyles.label,
               ),
             ),
@@ -1060,7 +1041,7 @@ class _ProviderSummaryRow extends StatelessWidget {
             const SizedBox(width: 6),
             IconButton(
               onPressed: onEdit,
-              tooltip: tr(context, en: 'Edit provider', zh: '编辑供应商'),
+              tooltip: context.l10n.settingsdlgEditProvider,
               icon: HugeIcon(
                 icon: RuyiIcons.edit,
                 size: 14,
@@ -1378,7 +1359,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
     setState(() {
       _hexError = ok
           ? null
-          : tr(context, en: 'Use #RRGGBB format', zh: '请输入 #RRGGBB 格式');
+          : context.l10n.settingsdlgUseRrggbbFormat;
     });
   }
 
@@ -1388,7 +1369,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
     if (!mounted) return;
     RuyiToast.show(
       context,
-      tr(context, en: 'Theme JSON copied to clipboard', zh: '已复制主题 JSON 到剪贴板'),
+      context.l10n.settingsdlgThemeJsonCopiedToClipboard,
       kind: RuyiToastKind.success,
     );
   }
@@ -1404,14 +1385,14 @@ class _AppearancePaneState extends State<_AppearancePane> {
       if (!mounted) return;
       RuyiToast.show(
         context,
-        tr(context, en: 'Theme imported', zh: '主题已导入'),
+        context.l10n.settingsdlgThemeImported,
         kind: RuyiToastKind.success,
       );
     } on FormatException catch (e) {
       if (!mounted) return;
       RuyiToast.show(
         context,
-        tr(context, en: 'Invalid JSON: ${e.message}', zh: 'JSON 无效：${e.message}'),
+        context.l10n.settingsdlgInvalidJson((e.message).toString()),
         kind: RuyiToastKind.error,
       );
     }
@@ -1468,31 +1449,23 @@ class _AppearancePaneState extends State<_AppearancePane> {
             ),
             _SettingsRow(
               palette: palette,
-              title: tr(context, en: 'Contrast', zh: '对比度'),
-              subtitle: tr(
-                context,
-                en: 'Stronger borders and higher text contrast',
-                zh: '更清晰的边框与更高的文字对比度',
-              ),
+              title: context.l10n.settingsdlgContrast,
+              subtitle: context.l10n.settingsdlgStrongerBordersAndHigherText,
               trailing: _CompactSegments<RuyiContrast>(
                 key: const ValueKey('settings_contrast'),
                 palette: palette,
                 value: config.contrast,
                 items: [
-                  (RuyiContrast.standard, null, tr(context, en: 'Standard', zh: '标准')),
-                  (RuyiContrast.high, null, tr(context, en: 'High', zh: '高对比')),
+                  (RuyiContrast.standard, null, context.l10n.settingsdlgStandard),
+                  (RuyiContrast.high, null, context.l10n.settingsdlgHigh),
                 ],
                 onChanged: cubit.setContrast,
               ),
             ),
             _SettingsRow(
               palette: palette,
-              title: tr(context, en: 'Reduce motion', zh: '减少动态效果'),
-              subtitle: tr(
-                context,
-                en: 'Disable non-essential animations and page transitions',
-                zh: '禁用非必要的动画与页面切换过渡',
-              ),
+              title: context.l10n.settingsdlgReduceMotion,
+              subtitle: context.l10n.settingsdlgDisableNonEssentialAnimationsAnd,
               trailing: Switch(
                 key: const ValueKey('settings_reduce_motion'),
                 value: config.reduceMotion,
@@ -1511,7 +1484,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    tr(context, en: 'Accent color', zh: '强调色'),
+                    context.l10n.settingsdlgAccentColor,
                     style: RuyiTextStyles.label.copyWith(
                       fontWeight: FontWeight.w500,
                       color: palette.textPrimary,
@@ -1549,7 +1522,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
                           ),
                           decoration: InputDecoration(
                             isDense: true,
-                            labelText: tr(context, en: 'Custom hex', zh: '自定义色值'),
+                            labelText: context.l10n.settingsdlgCustomHex,
                             hintText: '#2B5B60',
                             errorText: _hexError,
                           ),
@@ -1558,7 +1531,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
                       const SizedBox(width: RuyiSpace.sm),
                       OutlinedButton(
                         onPressed: _applyCustomHex,
-                        child: Text(tr(context, en: 'Apply', zh: '应用')),
+                        child: Text(context.l10n.settingsdlgApply),
                       ),
                     ],
                   ),
@@ -1573,7 +1546,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
           children: [
             _SettingsRow(
               palette: palette,
-              title: tr(context, en: 'UI font', zh: '界面字体'),
+              title: context.l10n.settingsdlgUiFont,
               trailing: DropdownButton<String>(
                 value: config.uiFontFamily ?? '',
                 underline: const SizedBox.shrink(),
@@ -1584,7 +1557,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
                     DropdownMenuItem<String>(
                       value: f,
                       child: Text(
-                        f.isEmpty ? tr(context, en: 'System default', zh: '系统默认') : f,
+                        f.isEmpty ? context.l10n.settingsdlgSystemDefault : f,
                       ),
                     ),
                 ],
@@ -1593,7 +1566,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
             ),
             _SettingsRow(
               palette: palette,
-              title: tr(context, en: 'Code font', zh: '代码字体'),
+              title: context.l10n.settingsdlgCodeFont,
               trailing: DropdownButton<String>(
                 value: config.codeFontFamily,
                 underline: const SizedBox.shrink(),
@@ -1613,12 +1586,12 @@ class _AppearancePaneState extends State<_AppearancePane> {
             ),
             _SettingsRow(
               palette: palette,
-              title: tr(context, en: 'Code font size', zh: '代码字号'),
+              title: context.l10n.settingsdlgCodeFontSize,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    tooltip: tr(context, en: 'Decrease', zh: '减小'),
+                    tooltip: context.l10n.settingsdlgDecrease,
                     visualDensity: VisualDensity.compact,
                     onPressed: config.codeFontSize > RuyiThemeConfig.minCodeFontSize
                         ? () => cubit.setCodeFontSize(config.codeFontSize - 0.5)
@@ -1641,7 +1614,7 @@ class _AppearancePaneState extends State<_AppearancePane> {
                     ),
                   ),
                   IconButton(
-                    tooltip: tr(context, en: 'Increase', zh: '增大'),
+                    tooltip: context.l10n.settingsdlgIncrease,
                     visualDensity: VisualDensity.compact,
                     onPressed: config.codeFontSize < RuyiThemeConfig.maxCodeFontSize
                         ? () => cubit.setCodeFontSize(config.codeFontSize + 0.5)
@@ -1664,15 +1637,15 @@ class _AppearancePaneState extends State<_AppearancePane> {
           children: [
             OutlinedButton(
               onPressed: _importJson,
-              child: Text(tr(context, en: 'Import JSON', zh: '导入 JSON')),
+              child: Text(context.l10n.settingsdlgImportJson),
             ),
             OutlinedButton(
               onPressed: _exportJson,
-              child: Text(tr(context, en: 'Export JSON', zh: '导出 JSON')),
+              child: Text(context.l10n.settingsdlgExportJson),
             ),
             TextButton(
               onPressed: cubit.resetAppearance,
-              child: Text(tr(context, en: 'Reset defaults', zh: '恢复默认')),
+              child: Text(context.l10n.settingsdlgResetDefaults),
             ),
           ],
         ),
@@ -1816,7 +1789,7 @@ class _ThemePreviewCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(RuyiRadius.pill),
                     ),
                     child: Text(
-                      tr(context, en: 'Primary', zh: '主按钮'),
+                      context.l10n.settingsdlgPrimary,
                       style: RuyiTextStyles.micro.copyWith(color: onPrimary),
                     ),
                   ),
@@ -1830,7 +1803,7 @@ class _ThemePreviewCard extends StatelessWidget {
                         borderRadius: RuyiRadius.radiusMd,
                       ),
                       child: Text(
-                        tr(context, en: 'Shape the next step', zh: '一起推进下一步'),
+                        context.l10n.settingsdlgShapeTheNextStep,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: RuyiTextStyles.micro.copyWith(
@@ -1841,11 +1814,7 @@ class _ThemePreviewCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    tr(
-                      context,
-                      en: 'Ready when you are — here is the plan.',
-                      zh: '已准备好，这是接下来的计划。',
-                    ),
+                    context.l10n.settingsdlgReadyWhenYouAreHere,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: RuyiTextStyles.caption.copyWith(
@@ -1891,7 +1860,7 @@ class _ImportThemeJsonDialogState extends State<_ImportThemeJsonDialog> {
         side: BorderSide(color: widget.palette.borderHairline),
       ),
       title: Text(
-        tr(context, en: 'Import theme JSON', zh: '导入主题 JSON'),
+        context.l10n.settingsdlgImportThemeJson,
         style: RuyiTextStyles.title.copyWith(color: widget.palette.textPrimary),
       ),
       content: SizedBox(
@@ -1914,7 +1883,7 @@ class _ImportThemeJsonDialogState extends State<_ImportThemeJsonDialog> {
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_ctrl.text),
-          child: Text(tr(context, en: 'Import', zh: '导入')),
+          child: Text(context.l10n.settingsdlgImport),
         ),
       ],
     );

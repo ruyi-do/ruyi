@@ -107,29 +107,21 @@ class _CardItemState extends State<_CardItem> {
   String _subagentTraceSummary(BuildContext context, String trace) {
     final stats = _subagentTraceStats(trace);
     if (stats.ok == false && stats.steps == 0) {
-      return tr(context, en: 'Subagent failed', zh: '子代理失败');
+      return context.l10n.tlCardItemSubagentFailed;
     }
-    final parts = <String>[tr(context, en: 'Subagent', zh: '子代理')];
+    final parts = <String>[context.l10n.tlCardItemSubagent];
     if (stats.steps > 0) {
       parts.add(
-        tr(
-          context,
-          en: '${stats.steps} step${stats.steps == 1 ? '' : 's'}',
-          zh: '${stats.steps} 步',
-        ),
+        context.l10n.tlCardItemStepsCount(stats.steps),
       );
     }
     if (stats.toolCalls > 0) {
       parts.add(
-        tr(
-          context,
-          en: '${stats.toolCalls} tool${stats.toolCalls == 1 ? '' : 's'}',
-          zh: '${stats.toolCalls} 次工具',
-        ),
+        context.l10n.tlCardItemToolCallsCount(stats.toolCalls),
       );
     }
     if (stats.ok == null && stats.steps == 0) {
-      parts.add(tr(context, en: 'running', zh: '运行中'));
+      parts.add(context.l10n.jobsTabRunning);
     }
     return parts.join(' · ');
   }
@@ -184,11 +176,7 @@ class _CardItemState extends State<_CardItem> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        tr(
-                          context,
-                          en: 'SUBAGENT TRACE',
-                          zh: '子代理轨迹',
-                        ),
+                        context.l10n.tlCardItemSubagentTrace,
                         style: RuyiTextStyles.micro.copyWith(
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.5,
@@ -481,11 +469,7 @@ class _CardItemState extends State<_CardItem> {
       String? seriesReasonLabel;
       String? noticeRaw;
       if (turnMatch != null) {
-        label = tr(
-          context,
-          en: 'Turn ${turnMatch.group(1)} started',
-          zh: '第 ${turnMatch.group(1)} 轮开始',
-        );
+        label = context.l10n.tlCardItemTurnStarted((turnMatch.group(1)).toString());
       } else if (rawLabel.startsWith('context compacted')) {
         final compactionMatch = RegExp(
           r'^context compacted(?: \(([^)]*)\))?(?: · (.*))?$',
@@ -493,21 +477,17 @@ class _CardItemState extends State<_CardItem> {
         final strategy = compactionMatch?.group(1) ?? '';
         final details = compactionMatch?.group(2) ?? '';
         final base = strategy.isNotEmpty
-            ? tr(
-                context,
-                en: 'Context compacted ($strategy)',
-                zh: '上下文已压缩（$strategy）',
-              )
-            : tr(context, en: 'Context compacted', zh: '上下文已压缩');
+            ? context.l10n.tlCardItemContextCompacted((strategy).toString())
+            : context.l10n.tlCardItemContextCompacted2;
         label = details.isEmpty ? base : '$base · $details';
       } else if (rawLabel == 'completed') {
-        label = tr(context, en: 'Completed', zh: '已完成');
+        label = context.l10n.tlCardItemCompleted;
       } else if (rawLabel == 'interrupted' || rawLabel == 'cancelled') {
-        label = tr(context, en: 'Interrupted', zh: '已中断');
+        label = context.l10n.tlCardItemInterrupted;
       } else if (rawLabel == 'budget') {
-        label = tr(context, en: 'Stopped at budget limit', zh: '达到预算上限已停止');
+        label = context.l10n.tlCardItemStoppedAtBudgetLimit;
       } else if (rawLabel == 'error') {
-        label = tr(context, en: 'Ended with error', zh: '因错误结束');
+        label = context.l10n.tlCardItemEndedWithError;
       } else if (card.title == 'job/started') {
         noticeRaw = rawLabel;
         final kind = RegExp(r'\(([^)]*)\)').firstMatch(rawLabel)?.group(1)?.trim() ?? '';
@@ -515,7 +495,7 @@ class _CardItemState extends State<_CardItem> {
             .replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '')
             .trim();
         label = [
-          tr(context, en: 'Background job started', zh: '后台任务已开始'),
+          context.l10n.tlCardItemBackgroundJobStarted,
           if (kind.isNotEmpty) kind,
           if (jobId.isNotEmpty) jobId,
         ].join(' · ');
@@ -527,24 +507,16 @@ class _CardItemState extends State<_CardItem> {
             .replaceFirst(RegExp(r'\s*\bexit=-?\d+\b'), '')
             .trim();
         final status = exitCode == null
-            ? tr(context, en: 'Background job exited', zh: '后台任务已退出')
+            ? context.l10n.tlCardItemBackgroundJobExited
             : exitCode == 0
-                ? tr(context, en: 'Background job finished', zh: '后台任务已完成')
-                : tr(
-                    context,
-                    en: 'Background job failed (exit $exitCode)',
-                    zh: '后台任务失败（退出码 $exitCode）',
-                  );
+                ? context.l10n.tlCardItemBackgroundJobFinished
+                : context.l10n.tlCardItemBackgroundJobFailedExit((exitCode).toString());
         label = [status, if (jobId.isNotEmpty) jobId].join(' · ');
       } else if (card.title == 'job/killed') {
         noticeRaw = rawLabel;
         label = rawLabel.isEmpty
-            ? tr(context, en: 'Background job stopped', zh: '后台任务已停止')
-            : tr(
-                context,
-                en: 'Background job stopped · $rawLabel',
-                zh: '后台任务已停止 · $rawLabel',
-              );
+            ? context.l10n.tlCardItemBackgroundJobStopped
+            : context.l10n.tlCardItemBackgroundJobStopped2((rawLabel).toString());
       } else if (card.title == 'question/asked') {
         noticeRaw = rawLabel;
         final oneLine = rawLabel.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -552,28 +524,16 @@ class _CardItemState extends State<_CardItem> {
             ? '${oneLine.substring(0, 71)}…'
             : oneLine;
         label = preview.isEmpty
-            ? tr(context, en: 'Question asked', zh: '收到提问')
-            : tr(
-                context,
-                en: 'Question · $preview',
-                zh: '提问 · $preview',
-              );
+            ? context.l10n.tlCardItemQuestionAsked
+            : context.l10n.tlCardItemQuestion((preview).toString());
       } else if (rawLabel.startsWith('[policy]')) {
         noticeRaw = rawLabel;
         final text = rawLabel.substring('[policy]'.length).trim();
         final lower = text.toLowerCase();
         if (lower.contains('approval policy is never')) {
-          label = tr(
-            context,
-            en: 'Approval policy: never (approval-gated commands are rejected)',
-            zh: '审批策略：从不询问（需审批的命令会被拒绝）',
-          );
+          label = context.l10n.tlCardItemApprovalPolicyNeverApprovalGated;
         } else if (lower.contains('approval policy is ask')) {
-          label = tr(
-            context,
-            en: 'Approval policy: ask before running commands',
-            zh: '审批策略：运行命令前询问',
-          );
+          label = context.l10n.tlCardItemApprovalPolicyAskBeforeRunning;
         } else {
           label = text;
         }
@@ -581,33 +541,25 @@ class _CardItemState extends State<_CardItem> {
         noticeRaw = rawLabel;
         final stepMatch = RegExp(r'after (\d+) steps').firstMatch(rawLabel);
         final stepText = stepMatch != null ? ' · ${stepMatch.group(1)} steps' : '';
-        label = tr(
-          context,
-          en: 'Step checkpoint$stepText · continuing',
-          zh: '步骤检查点$stepText · 继续执行',
-        );
+        label = context.l10n.tlCardItemStepCheckpointContinuing((stepText).toString());
       } else if (rawLabel.startsWith('[loop-guard')) {
         noticeRaw = rawLabel;
         final String guard;
         if (rawLabel.contains('no_progress')) {
-          guard = tr(context, en: 'no progress', zh: '连续无进展');
+          guard = context.l10n.tlCardItemNoProgress;
         } else if (rawLabel.contains('repeated_failure')) {
-          guard = tr(context, en: 'repeated failure', zh: '重复失败');
+          guard = context.l10n.tlCardItemRepeatedFailure;
         } else {
           guard = '';
         }
         final answer =
             RegExp(r'user answered (.*)$').firstMatch(rawLabel)?.group(1)?.trim() ?? '';
         if (guard.isEmpty) {
-          label = tr(context, en: 'Loop guard', zh: '循环保护');
+          label = context.l10n.tlCardItemLoopGuard;
         } else if (answer.isEmpty) {
-          label = tr(context, en: 'Loop guard · $guard', zh: '循环保护 · $guard');
+          label = context.l10n.tlCardItemLoopGuard2((guard).toString());
         } else {
-          label = tr(
-            context,
-            en: 'Loop guard · $guard · $answer',
-            zh: '循环保护 · $guard · $answer',
-          );
+          label = context.l10n.tlCardItemLoopGuard3((guard).toString(), (answer).toString());
         }
       } else if (isDebugDivider) {
         final reason = RegExp(r'\(([^()]*)\)')
@@ -616,32 +568,20 @@ class _CardItemState extends State<_CardItem> {
             ?.trim()
             .toLowerCase();
         seriesReasonLabel = switch (reason) {
-          'route' => tr(
-            context,
-            en: 'model or thinking changed',
-            zh: '模型或推理档位变化',
-          ),
-          'tools' => tr(context, en: 'tool schemas changed', zh: '工具声明变化'),
-          'compaction' => tr(context, en: 'context compacted', zh: '上下文压缩'),
-          'repair' => tr(
-            context,
-            en: 'reasoning replay repaired',
-            zh: '推理回放修复',
-          ),
-          'revert' => tr(context, en: 'history reverted', zh: '历史回退'),
-          'initial' => tr(context, en: 'first request', zh: '首次请求'),
-          'new series' => tr(context, en: 'New cache series', zh: '新建缓存序列'),
+          'route' => context.l10n.tlCardItemModelOrThinkingChanged,
+          'tools' => context.l10n.tlCardItemToolSchemasChanged,
+          'compaction' => context.l10n.tlCardItemContextCompacted3,
+          'repair' => context.l10n.tlCardItemReasoningReplayRepaired,
+          'revert' => context.l10n.tlCardItemHistoryReverted,
+          'initial' => context.l10n.tlCardItemFirstRequest,
+          'new series' => context.l10n.tlCardItemNewCacheSeries,
           'change' ||
-          'series' => tr(context, en: 'request prefix changed', zh: '请求前缀变化'),
+          'series' => context.l10n.tlCardItemRequestPrefixChanged,
           _ => reason,
         };
         label = seriesReasonLabel != null
-            ? tr(
-                context,
-                en: 'Request series · $seriesReasonLabel',
-                zh: '请求系列 · $seriesReasonLabel',
-              )
-            : tr(context, en: 'Request series', zh: '请求系列');
+            ? context.l10n.tlCardItemRequestSeries((seriesReasonLabel).toString())
+            : context.l10n.tlCardItemRequestSeries2;
       } else {
         label = rawLabel;
       }
@@ -654,17 +594,18 @@ class _CardItemState extends State<_CardItem> {
             card.inputTokens!,
           );
           final hit = card.cacheHitPercent?.round();
-          coldStartChip = tr(
-            context,
-            en: 'first request ${compactTokens(card.inputTokens!)} · uncached ${compactTokens(uncached)}${hit != null ? ' · $hit% hit' : ''}',
-            zh: '首请求 ${compactTokens(card.inputTokens!)} · 未缓存 ${compactTokens(uncached)}${hit != null ? ' · 命中 $hit%' : ''}',
-          );
+          coldStartChip = hit != null
+              ? context.l10n.tlCardItemFirstRequestUncachedHit(
+                  compactTokens(card.inputTokens!),
+                  compactTokens(uncached),
+                  '$hit',
+                )
+              : context.l10n.tlCardItemFirstRequestUncached(
+                  compactTokens(card.inputTokens!),
+                  compactTokens(uncached),
+                );
         } else {
-          coldStartChip = tr(
-            context,
-            en: 'first request ${compactTokens(card.inputTokens!)} · cache n/a',
-            zh: '首请求 ${compactTokens(card.inputTokens!)} · 缓存未上报',
-          );
+          coldStartChip = context.l10n.tlCardItemFirstRequestCacheNA((compactTokens(card.inputTokens!)).toString());
         }
       }
       final labelText = Text(
@@ -722,16 +663,8 @@ class _CardItemState extends State<_CardItem> {
                     const SizedBox(width: 6),
                     Tooltip(
                       message: card.cacheReadTokens != null
-                          ? tr(
-                              context,
-                              en: 'Header changes start a new request series. Actual prompt-cache reuse is measured from provider usage: first request ${card.inputTokens} input, ${card.cacheReadTokens} cached, ${(card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)} uncached.',
-                              zh: '请求头变化会开启新的请求系列；实际提示缓存命中以服务商上报为准。首请求输入 ${card.inputTokens}，缓存读取 ${card.cacheReadTokens}，未缓存 ${(card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)}。',
-                            )
-                          : tr(
-                              context,
-                              en: 'Header changes start a new request series. First request: ${card.inputTokens} input; provider did not report cache usage.',
-                              zh: '请求头变化会开启新的请求系列。首请求输入 ${card.inputTokens}，服务商未上报缓存读取。',
-                            ),
+                          ? context.l10n.tlCardItemHeaderChangesStartANew((card.inputTokens).toString(), (card.cacheReadTokens).toString(), ((card.inputTokens! - card.cacheReadTokens!).clamp(0, card.inputTokens!)).toString())
+                          : context.l10n.tlCardItemHeaderChangesStartANew2((card.inputTokens).toString()),
                       child: Container(
                         constraints: const BoxConstraints(maxWidth: 300),
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
@@ -831,11 +764,7 @@ class _CardItemState extends State<_CardItem> {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    tr(
-                                      context,
-                                      en: 'Compaction summary',
-                                      zh: '压缩摘要',
-                                    ),
+                                    context.l10n.tlCardItemCompactionSummary,
                                     style: RuyiTextStyles.micro.copyWith(
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 0.5,
@@ -931,10 +860,10 @@ class _CardItemState extends State<_CardItem> {
         _ => null,
       };
       final String? approvalLabel = switch (approvalKind) {
-        _ToolApprovalKind.denied => tr(context, en: 'Denied', zh: '已拒绝'),
-        _ToolApprovalKind.allowed => tr(context, en: 'Allowed', zh: '已允许'),
-        _ToolApprovalKind.cancelled => tr(context, en: 'Cancelled', zh: '已取消'),
-        _ToolApprovalKind.pending => tr(context, en: 'Pending', zh: '待处理'),
+        _ToolApprovalKind.denied => context.l10n.tlCardItemDenied,
+        _ToolApprovalKind.allowed => context.l10n.tlCardItemAllowed,
+        _ToolApprovalKind.cancelled => context.l10n.tlCardItemCancelled,
+        _ToolApprovalKind.pending => context.l10n.tlCardItemPending,
         null => null,
       };
       final rawOutputText = card.toolOutput ?? card.body;
@@ -956,7 +885,7 @@ class _CardItemState extends State<_CardItem> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          tr(context, en: 'ARGS', zh: '参数'),
+                          context.l10n.tlCardItemArgs,
                           style: RuyiTextStyles.micro.copyWith(
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.5,
@@ -993,11 +922,7 @@ class _CardItemState extends State<_CardItem> {
                 const SizedBox(height: 6),
                 if (isApprovalDenied) ...[
                   Text(
-                    tr(
-                      context,
-                      en: 'Denied by approval policy; the command was not run.',
-                      zh: '已被审批策略拒绝，未执行该命令。',
-                    ),
+                    context.l10n.tlCardItemDeniedByApprovalPolicyThe,
                     style: RuyiTextStyles.label.copyWith(
                       
                       height: 1.45,
@@ -1023,7 +948,7 @@ class _CardItemState extends State<_CardItem> {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            tr(context, en: 'Details', zh: '详情'),
+                            context.l10n.tlCardItemDetails,
                             style: RuyiTextStyles.caption.copyWith(
                               
                               fontWeight: FontWeight.w500,
@@ -1059,8 +984,8 @@ class _CardItemState extends State<_CardItem> {
                     children: [
                       Text(
                         isErrorResult
-                            ? tr(context, en: 'ERROR', zh: '错误')
-                            : tr(context, en: 'OUTPUT', zh: '输出'),
+                            ? context.l10n.tlCardItemError
+                            : context.l10n.tlCardItemOutput,
                         style: RuyiTextStyles.micro.copyWith(
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.5,
@@ -1097,11 +1022,7 @@ class _CardItemState extends State<_CardItem> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      tr(
-                        context,
-                        en: 'Denied by approval policy; the command was not run.',
-                        zh: '已被审批策略拒绝，未执行该命令。',
-                      ),
+                      context.l10n.tlCardItemDeniedByApprovalPolicyThe,
                       style: RuyiTextStyles.label.copyWith(
                         
                         height: 1.45,
@@ -1127,7 +1048,7 @@ class _CardItemState extends State<_CardItem> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              tr(context, en: 'Details', zh: '详情'),
+                              context.l10n.tlCardItemDetails,
                               style: RuyiTextStyles.caption.copyWith(
                                 
                                 fontWeight: FontWeight.w500,
@@ -1291,7 +1212,7 @@ class _CardItemState extends State<_CardItem> {
                         if (isBenignMiss) ...[
                           const SizedBox(width: 6),
                           Text(
-                            tr(context, en: 'not found', zh: '未找到'),
+                            context.l10n.tlCardItemNotFound,
                             style: RuyiTextStyles.micro.copyWith(
                               
                               color: palette.textMuted,
@@ -1440,10 +1361,10 @@ class _CardItemState extends State<_CardItem> {
               ? palette.error
               : palette.textMuted;
       final statusLabel = allowed
-          ? tr(context, en: 'Allowed', zh: '已允许')
+          ? context.l10n.tlCardItemAllowed
           : rejected
-              ? tr(context, en: 'Denied', zh: '已拒绝')
-              : tr(context, en: 'Cancelled', zh: '已取消');
+              ? context.l10n.tlCardItemDenied
+              : context.l10n.tlCardItemCancelled;
       final approvalKind = allowed
           ? _ToolApprovalKind.allowed
           : rejected
@@ -1533,64 +1454,40 @@ class _CardItemState extends State<_CardItem> {
           ((card.errorCode != null && card.errorCode!.isNotEmpty) ||
               card.body.trim().isNotEmpty);
       final summaryTitle = isCancelled
-          ? tr(context, en: 'Stopped', zh: '已停止')
+          ? context.l10n.tlCardItemStopped
           : isTimeout
-              ? tr(context, en: 'Request timed out', zh: '请求超时')
+              ? context.l10n.tlCardItemRequestTimedOut
               : isApprovalBlocked
-                  ? tr(context, en: 'Approval blocked this turn', zh: '审批阻止了本轮操作')
+                  ? context.l10n.tlCardItemApprovalBlockedThisTurn
               : card.title == 'assistant/attempt'
                   ? l10n.requestFailed
                   : card.title == 'approval/asked'
                       ? l10n.approvalRequested
                       : loopRule == 'token_budget'
-                          ? tr(context, en: 'Turn budget exhausted', zh: '本轮预算已用尽')
+                          ? context.l10n.tlCardItemTurnBudgetExhausted
                           : loopRule == 'step_budget'
-                              ? tr(context, en: 'Step limit reached', zh: '已达单轮步数上限')
+                              ? context.l10n.tlCardItemStepLimitReached
                               : loopRule == 'time_budget'
-                                  ? tr(context, en: 'Time limit reached', zh: '已达单轮时间上限')
+                                  ? context.l10n.tlCardItemTimeLimitReached
                                   : loopRule == 'no_progress'
-                                      ? tr(context, en: 'No progress detected', zh: '连续多步没有进展')
+                                      ? context.l10n.tlCardItemNoProgressDetected
                                       : loopRule == 'repeated_failure'
-                                          ? tr(context, en: 'Repeated failure detected', zh: '检测到重复失败')
+                                          ? context.l10n.tlCardItemRepeatedFailureDetected
                       : card.title;
       final summaryBody = isCancelled
-          ? tr(context, en: 'Generation stopped before completion.', zh: '生成在完成前已停止。')
+          ? context.l10n.tlCardItemGenerationStoppedBeforeCompletion
           : isTimeout
-              ? tr(
-                  context,
-                  en: 'The model took too long to respond. Try again.',
-                  zh: '模型响应超时，可重试继续。',
-                )
+              ? context.l10n.tlCardItemTheModelTookTooLong
               : isApprovalBlocked
                   ? (approvalPolicy == 'never'
-                      ? tr(
-                          context,
-                          en: 'Current approval policy is auto-deny, so $approvalCount approval-required action(s) were not executed. Switch to Ask and retry.',
-                          zh: '当前审批策略是“自动拒绝”，$approvalCount 个需审批操作没有执行。切到“需确认”后可重试。',
-                        )
-                      : tr(
-                          context,
-                          en: '$approvalCount action(s) were rejected and not executed. Confirm permissions before retrying.',
-                          zh: '本轮有 $approvalCount 个操作被拒绝，未执行。确认权限后再重试。',
-                        ))
+                      ? context.l10n.tlCardItemCurrentApprovalPolicyIsAuto((approvalCount).toString())
+                      : context.l10n.tlCardItemActionSWereRejectedAnd((approvalCount).toString()))
               : loopRule == 'token_budget'
-                  ? tr(
-                      context,
-                      en: 'Effective tokens exceeded the turn budget, so execution stopped. Completed work is kept; narrow the task or send “continue” for another turn.',
-                      zh: '本轮有效 token 已超过上限，已停止执行以避免失控消耗。已完成内容会保留，可缩小任务范围或发送“继续”接着做。',
-                    )
+                  ? context.l10n.tlCardItemEffectiveTokensExceededTheTurn
                   : loopRule == 'step_budget'
-                      ? tr(
-                          context,
-                          en: 'This turn reached the step limit and paused. Completed work is kept; send “continue” for another turn.',
-                          zh: '本轮已达到步数上限并暂停。已完成内容会保留，发送“继续”可接着做。',
-                        )
+                      ? context.l10n.tlCardItemThisTurnReachedTheStep
                       : loopRule == 'time_budget'
-                          ? tr(
-                              context,
-                              en: 'This turn reached the time limit and paused. Send “continue” to keep going in a new turn.',
-                              zh: '本轮已达到时间上限并暂停。发送“继续”可在下一轮接着做。',
-                            )
+                          ? context.l10n.tlCardItemThisTurnReachedTheTime
               : null;
       return Container(
         width: double.infinity,
@@ -1648,7 +1545,7 @@ class _CardItemState extends State<_CardItem> {
                       const SizedBox(width: 6),
                       _MiniAction(
                         icon: RuyiIcons.shield,
-                        label: tr(context, en: 'Switch to Ask', zh: '切换为需确认'),
+                        label: context.l10n.tlCardItemSwitchToAsk,
                         onTap: () => context.read<WorkbenchBloc>().add(
                               const WorkbenchApprovalPolicyChanged('ask'),
                             ),
@@ -1658,7 +1555,7 @@ class _CardItemState extends State<_CardItem> {
                       const SizedBox(width: 6),
                       _MiniAction(
                         icon: RuyiIcons.undo,
-                        label: tr(context, en: 'Retry', zh: '重试'),
+                        label: context.l10n.retry,
                         onTap: () => context.read<WorkbenchBloc>().add(
                               WorkbenchRetryPrompt(card.rawPrompt!),
                             ),
@@ -1718,8 +1615,8 @@ class _CardItemState extends State<_CardItem> {
                           const SizedBox(width: 4),
                           Text(
                             _errorDetailsExpanded
-                                ? tr(context, en: 'Hide details', zh: '收起详情')
-                                : tr(context, en: 'Technical details', zh: '技术详情'),
+                                ? context.l10n.tlCardItemHideDetails
+                                : context.l10n.sessionErrorCardTechnicalDetails,
                             style: RuyiTextStyles.caption.copyWith(
                               
                               color: palette.textMuted,
@@ -1794,7 +1691,7 @@ class _CardItemState extends State<_CardItem> {
                   Text(
                     card.title.isNotEmpty && card.title != 'plan'
                         ? card.title
-                        : tr(context, en: 'Plan', zh: '计划'),
+                        : context.l10n.tlCardItemPlan,
                     style: RuyiTextStyles.sectionHeader.copyWith(
                       
                       fontWeight: FontWeight.w600,
@@ -1829,11 +1726,7 @@ class _CardItemState extends State<_CardItem> {
                 Container(height: 1, color: palette.borderHairline),
                 const SizedBox(height: 8),
                 Text(
-                  tr(
-                    context,
-                    en: 'Approve to switch to Build and continue automatically.',
-                    zh: '批准后切换到构建模式并自动继续执行。',
-                  ),
+                  context.l10n.tlCardItemApproveToSwitchToBuild,
                   style: RuyiTextStyles.caption.copyWith(
                     height: 1.4,
                     color: palette.textSecondary,
@@ -1872,8 +1765,8 @@ class _CardItemState extends State<_CardItem> {
                           ),
                     label: Text(
                       widget.planApprovalPending
-                          ? tr(context, en: 'Approving…', zh: '正在进入构建…')
-                          : tr(context, en: 'Approve & build', zh: '批准并构建'),
+                          ? context.l10n.tlCardItemApproving
+                          : context.l10n.tlCardItemApproveBuild,
                     ),
                   ),
                 ),
@@ -1893,18 +1786,18 @@ class _CardItemState extends State<_CardItem> {
       final String friendlyLabel;
       if (rawTitle == 'effect/Snapshot') {
         if (rawMeta.contains('snapshot_pre')) {
-          friendlyLabel = tr(context, en: 'Pre-edit snapshot', zh: '执行前快照');
+          friendlyLabel = context.l10n.tlCardItemPreEditSnapshot;
         } else if (rawMeta.contains('snapshot_post')) {
-          friendlyLabel = tr(context, en: 'Post-edit snapshot', zh: '执行后快照');
+          friendlyLabel = context.l10n.tlCardItemPostEditSnapshot;
         } else {
-          friendlyLabel = tr(context, en: 'Snapshot', zh: '快照');
+          friendlyLabel = context.l10n.tlCardItemSnapshot;
         }
       } else if (rawTitle == 'effect/LLMCall') {
-        friendlyLabel = tr(context, en: 'Model call', zh: '模型调用');
+        friendlyLabel = context.l10n.tlCardItemModelCall;
       } else if (rawTitle == 'fs/observed' || rawTitle.startsWith('fs.observed')) {
-        friendlyLabel = tr(context, en: 'Workspace check', zh: '工作区检查');
+        friendlyLabel = context.l10n.tlCardItemWorkspaceCheck;
       } else if (rawTitle == 'subagent') {
-        friendlyLabel = tr(context, en: 'Subagent', zh: '子代理');
+        friendlyLabel = context.l10n.tlCardItemSubagent;
       } else if (rawMeta.isNotEmpty) {
         friendlyLabel = '$rawTitle · $rawMeta';
       } else {
@@ -2005,29 +1898,17 @@ class _CardItemState extends State<_CardItem> {
     final metricParts = <String>[];
     if (card.inputTokens != null) {
       metricParts.add(
-        tr(
-          context,
-          en: 'in ${compactTokens(card.inputTokens!)}',
-          zh: '输入 ${compactTokens(card.inputTokens!)}',
-        ),
+        context.l10n.tlCardItemIn((compactTokens(card.inputTokens!)).toString()),
       );
     }
     if (card.outputTokens != null) {
       metricParts.add(
-        tr(
-          context,
-          en: 'out ${compactTokens(card.outputTokens!)}',
-          zh: '输出 ${compactTokens(card.outputTokens!)}',
-        ),
+        context.l10n.tlCardItemOut((compactTokens(card.outputTokens!)).toString()),
       );
     }
     if (card.cacheHitPercent != null) {
       metricParts.add(
-        tr(
-          context,
-          en: '${card.cacheHitPercent!.round()}% cache',
-          zh: '缓存 ${card.cacheHitPercent!.round()}%',
-        ),
+        context.l10n.tlCardItemCache((card.cacheHitPercent!.round()).toString()),
       );
     }
     if (card.durationMs != null && card.durationMs! > 0) {

@@ -2,7 +2,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/ruyi_theme.dart';
-import 'app_strings.dart';
 
 enum RuyiToastKind { info, success, warning, error }
 
@@ -144,7 +143,7 @@ Future<bool> showRuyiConfirmDialog(
               ),
             ),
             child: Text(
-              confirmLabel ?? tr(ctx, en: 'Confirm', zh: '确认'),
+              confirmLabel ?? ctx.l10n.uiFeedbackConfirm,
             ),
           ),
         ],

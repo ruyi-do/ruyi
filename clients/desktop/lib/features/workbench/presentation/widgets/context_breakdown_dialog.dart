@@ -2,7 +2,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/token_format.dart';
 import '../../domain/entities/workbench_entities.dart';
 
@@ -110,7 +109,7 @@ Future<void> showContextBreakdownDialog(
       return AlertDialog(
         key: const ValueKey('context_breakdown_dialog'),
         title: Text(
-          tr(dialogContext, en: 'Context Breakdown', zh: '上下文详情'),
+          dialogContext.l10n.contextBreakdownDlgContextBreakdown,
         ),
         content: SizedBox(
           width: 360,
@@ -120,7 +119,7 @@ Future<void> showContextBreakdownDialog(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  tr(dialogContext, en: 'Current window', zh: '当前窗口'),
+                  dialogContext.l10n.contextBreakdownDlgCurrentWindow,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textMuted,
                     fontWeight: FontWeight.w600,
@@ -138,13 +137,13 @@ Future<void> showContextBreakdownDialog(
                 const SizedBox(height: 6),
                 row(
                   palette.accent,
-                  tr(dialogContext, en: 'Used in window', zh: '当前窗口已用'),
+                  dialogContext.l10n.contextBreakdownDlgUsedInWindow,
                   contextTokens,
                   denom: windowDenom,
                 ),
                 row(
                   palette.bgHover,
-                  tr(dialogContext, en: 'Remaining window', zh: '剩余窗口'),
+                  dialogContext.l10n.contextBreakdownDlgRemainingWindow,
                   remaining,
                   denom: windowDenom,
                 ),
@@ -152,7 +151,7 @@ Future<void> showContextBreakdownDialog(
                 Divider(height: 1, color: palette.borderHairline),
                 const SizedBox(height: 10),
                 Text(
-                  tr(dialogContext, en: 'Session cumulative', zh: '会话累计'),
+                  dialogContext.l10n.contextBreakdownDlgSessionCumulative,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textMuted,
                     fontWeight: FontWeight.w600,
@@ -161,25 +160,25 @@ Future<void> showContextBreakdownDialog(
                 const SizedBox(height: 4),
                 row(
                   palette.accent,
-                  tr(dialogContext, en: 'Cache read', zh: '缓存读取'),
+                  dialogContext.l10n.contextBreakdownDlgCacheRead,
                   cacheRead,
                   denom: cumDenom,
                 ),
                 row(
                   palette.warning,
-                  tr(dialogContext, en: 'Cache write', zh: '缓存写入'),
+                  dialogContext.l10n.contextBreakdownDlgCacheWrite,
                   cacheWrite,
                   denom: cumDenom,
                 ),
                 row(
                   palette.blue,
-                  tr(dialogContext, en: 'Fresh input', zh: '新增输入'),
+                  dialogContext.l10n.contextBreakdownDlgFreshInput,
                   inputOnly,
                   denom: cumDenom,
                 ),
                 row(
                   palette.success,
-                  tr(dialogContext, en: 'Model output', zh: '模型输出'),
+                  dialogContext.l10n.contextBreakdownDlgModelOutput,
                   output,
                   denom: cumDenom,
                 ),
@@ -193,30 +192,30 @@ Future<void> showContextBreakdownDialog(
                     children: [
                       stat(
                         '\$${metrics.totalCostUsd.toStringAsFixed(4)}',
-                        tr(dialogContext, en: 'cost', zh: '总费用'),
+                        dialogContext.l10n.contextBreakdownDlgCost,
                       ),
                       stat(
                         metrics.cacheReported
                             ? '${(metrics.cacheHitRate * 100).toStringAsFixed(0)}%'
                             : 'n/a',
-                        tr(dialogContext, en: 'cache hit', zh: '缓存命中'),
+                        dialogContext.l10n.contextBreakdownDlgCacheHit,
                       ),
                       stat(
                         '${metrics.compactions}',
-                        tr(dialogContext, en: 'compactions', zh: '压缩次数'),
+                        dialogContext.l10n.contextBreakdownDlgCompactions,
                       ),
                       stat(
                         '${metrics.seriesStartsTotal}',
-                        tr(dialogContext, en: 'series starts', zh: '系列冷启动'),
+                        dialogContext.l10n.contextBreakdownDlgSeriesStarts,
                       ),
                       stat(
                         '${metrics.toolResults}',
-                        tr(dialogContext, en: 'tool calls', zh: '工具调用'),
+                        dialogContext.l10n.contextBreakdownDlgToolCalls,
                       ),
                       if (enabledSkillsCount > 0)
                         stat(
                           '$enabledSkillsCount',
-                          tr(dialogContext, en: 'enabled skills', zh: '已启用技能'),
+                          dialogContext.l10n.contextBreakdownDlgEnabledSkills,
                         ),
                     ],
                   ),

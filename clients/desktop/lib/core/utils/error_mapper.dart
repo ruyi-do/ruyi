@@ -1,6 +1,18 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../network/ruyi_api_client.dart';
+
+/// Logs an intentionally caught best-effort error in debug builds only.
+void logIgnoredError(String scope, Object error, [StackTrace? stackTrace]) {
+  if (kDebugMode) {
+    debugPrint('[ruyi:$scope] ignored error: $error');
+    if (stackTrace != null) {
+      debugPrint('$stackTrace');
+    }
+  }
+}
 
 const _friendlyByCode = <String, String>{
   'UNAUTHORIZED': 'API key was rejected — open Provider Keys to check it.',
@@ -66,7 +78,7 @@ String _fromStatusAndBody(int status, String body, {bool zh = false}) {
     } else if (decoded is String && decoded.trim().isNotEmpty) {
       message = decoded.trim();
     }
-  } catch (_) {
+  } on FormatException {
     // Body may be non-JSON; fall back to a trimmed raw body below.
   }
   final key = code ??

@@ -465,8 +465,8 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
                 const Spacer(),
                 Tooltip(
                   message: _wrap
-                      ? tr(context, en: 'Disable line wrap', zh: '关闭自动换行')
-                      : tr(context, en: 'Wrap long lines', zh: '自动换行'),
+                      ? context.l10n.tlMarkdownDisableLineWrap
+                      : context.l10n.tlMarkdownWrapLongLines,
                   child: Material(
                     color: _wrap ? palette.accentSoft : Colors.transparent,
                     borderRadius: BorderRadius.circular(RuyiRadius.sm),
@@ -482,7 +482,7 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         child: Text(
-                          tr(context, en: 'Wrap', zh: '换行'),
+                          context.l10n.tlMarkdownWrap,
                           style: RuyiTextStyles.caption.copyWith(
                             
                             color: _wrap ? palette.accent : palette.textSecondary,
@@ -516,11 +516,7 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
               },
               onExit: (_) => setState(() => _hovered = false),
               child: Tooltip(
-                message: tr(
-                  context,
-                  en: 'Shift+scroll or drag the scrollbar to pan',
-                  zh: 'Shift+滚轮或拖动滚动条可横向滚动',
-                ),
+                message: context.l10n.tlMarkdownShiftScrollOrDragThe,
                 waitDuration: const Duration(milliseconds: 500),
                 child: NotificationListener<ScrollNotification>(
                   onNotification: (n) {
@@ -1162,7 +1158,7 @@ class _CopyCodeButtonState extends State<_CopyCodeButton> {
               ),
               const SizedBox(width: 4),
               Text(
-                _copied ? tr(context, en: 'Copied', zh: '已复制') : widget.label,
+                _copied ? context.l10n.interactionDockCardsCopied : widget.label,
                 style: RuyiTextStyles.caption.copyWith(
                   
                   color: _copied ? palette.success : palette.textSecondary,

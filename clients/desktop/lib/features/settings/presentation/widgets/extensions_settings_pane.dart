@@ -6,7 +6,6 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 
@@ -273,7 +272,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
       final raw = res['extensions'];
       final entries = raw is List
           ? raw
-                .whereType<Map>()
+                .whereType<Map<Object?, Object?>>()
                 .map(
                   (e) => ExtensionConfigEntry.fromJson(
                     e.map((k, v) => MapEntry(k.toString(), v)),
@@ -290,7 +289,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
         final rawSubagents = subRes['subagents'];
         if (rawSubagents is List) {
           subagents = rawSubagents
-              .whereType<Map>()
+              .whereType<Map<Object?, Object?>>()
               .map(
                 (e) => SubagentManifestEntry.fromJson(
                   e.map((k, v) => MapEntry(k.toString(), v)),
@@ -445,7 +444,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
       });
       RuyiToast.show(
         context,
-        tr(context, en: 'Extension saved', zh: '扩展已保存'),
+        context.l10n.extExtensionSaved,
         kind: RuyiToastKind.success,
       );
     } catch (e) {
@@ -460,12 +459,8 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
   Future<void> _deleteExtension(ExtensionConfigEntry entry) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Delete extension?', zh: '删除扩展？'),
-      message: tr(
-        context,
-        en: 'This removes ~/.ruyi/extensions/${entry.id}.json immediately.',
-        zh: '将立即移除 ~/.ruyi/extensions/${entry.id}.json。',
-      ),
+      title: context.l10n.extDeleteExtension,
+      message: context.l10n.extThisRemovesRuyiExtensionsJson((entry.id).toString()),
       confirmLabel: context.l10n.deleteAction,
       danger: true,
     );
@@ -507,11 +502,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(
-                    context,
-                    en: 'Host API is not connected',
-                    zh: '宿主 API 未连接',
-                  ),
+                  context.l10n.pluginsViewHostApiIsNotConnected,
                   style: RuyiTextStyles.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: palette.textPrimary,
@@ -519,11 +510,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  tr(
-                    context,
-                    en: 'Connect to the host to manage user extension manifests in ~/.ruyi/extensions.',
-                    zh: '连接宿主后即可管理 ~/.ruyi/extensions 中的用户级扩展清单。',
-                  ),
+                  context.l10n.extConnectToTheHostTo,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -556,7 +543,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(context, en: 'Could not load extensions', zh: '无法读取扩展清单'),
+                  context.l10n.extCouldNotLoadExtensions,
                   style: RuyiTextStyles.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: palette.error,
@@ -578,7 +565,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                     color: palette.textPrimary,
                   ),
                   label: Text(
-                    tr(context, en: 'Retry', zh: '重试'),
+                    context.l10n.retry,
                     style: RuyiTextStyles.label,
                   ),
                 ),
@@ -596,18 +583,14 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
           children: [
             Expanded(
               child: Text(
-                tr(
-                  context,
-                  en: 'Manage user manifests for hooks, skills, tools and agents. Workspace .ruyi/extensions entries remain read-only here.',
-                  zh: '管理用户级 hook、skill、tool 与 agent 清单；工作区 .ruyi/extensions 中的条目在此只读展示。',
-                ),
+                context.l10n.extManageUserManifestsForHooks,
                 style: RuyiTextStyles.caption.copyWith(
                   color: palette.textSecondary,
                 ),
               ),
             ),
             IconButton(
-              tooltip: tr(context, en: 'Reload', zh: '刷新'),
+              tooltip: context.l10n.extReload,
               onPressed: _saving ? null : _load,
               icon: HugeIcon(
                 icon: RuyiIcons.refresh,
@@ -624,7 +607,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                 color: Theme.of(context).colorScheme.onPrimary,
               ),
               label: Text(
-                tr(context, en: 'Add extension', zh: '添加扩展'),
+                context.l10n.extAddExtension,
                 style: RuyiTextStyles.label,
               ),
             ),
@@ -668,7 +651,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
           children: [
             _ExtensionFilterChip(
               key: const ValueKey('ext-kind-filter-all'),
-              label: tr(context, en: 'All', zh: '全部'),
+              label: context.l10n.pluginsViewAll,
               selected: _kindFilter == 'all',
               onTap: () => setState(() => _kindFilter = 'all'),
             ),
@@ -693,7 +676,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               ),
               child: Text(
-                tr(context, en: 'Enable all', zh: '全部启用'),
+                context.l10n.extEnableAll,
                 style: RuyiTextStyles.caption,
               ),
             ),
@@ -710,7 +693,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               ),
               child: Text(
-                tr(context, en: 'Disable all', zh: '全部禁用'),
+                context.l10n.extDisableAll,
                 style: RuyiTextStyles.caption,
               ),
             ),
@@ -732,18 +715,14 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      tr(context, en: 'No extension manifests', zh: '尚未配置扩展'),
+                      context.l10n.extNoExtensionManifests,
                       style: RuyiTextStyles.body.copyWith(
                         color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      tr(
-                        context,
-                        en: 'Hook and skill manifests take effect immediately after saving; tool and agent manifests are validated previews.',
-                        zh: 'hook 与 skill 清单保存后立即生效；tool 与 agent 清单目前仅做校验预览。',
-                      ),
+                      context.l10n.extHookAndSkillManifestsTake,
                       textAlign: TextAlign.center,
                       style: RuyiTextStyles.caption.copyWith(
                         color: palette.textSecondary,
@@ -761,11 +740,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  tr(
-                    context,
-                    en: 'No $_kindFilter extensions',
-                    zh: '没有 $_kindFilter 类型的扩展',
-                  ),
+                  context.l10n.extNoExtensions((_kindFilter).toString()),
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -790,7 +765,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
           ),
         const SizedBox(height: 24),
         Text(
-          tr(context, en: 'Subagent manifests', zh: '子代理清单'),
+          context.l10n.extSubagentManifests,
           style: RuyiTextStyles.body.copyWith(
             fontWeight: FontWeight.w600,
             color: palette.textPrimary,
@@ -798,11 +773,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
         ),
         const SizedBox(height: 4),
         Text(
-          tr(
-            context,
-            en: 'Read-only list of ~/.ruyi/subagents and workspace .ruyi/subagents manifests resolved by subagent.parallel. The built-in kernel subagent tool uses a fixed template.',
-            zh: '只读展示 ~/.ruyi/subagents 与工作区 .ruyi/subagents 中由 subagent.parallel 解析的清单；内核内置 subagent 工具仍使用固定模板。',
-          ),
+          context.l10n.extReadOnlyListOfRuyi,
           style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
         ),
         if (_subagentRuntimeNotice.isNotEmpty) ...[
@@ -850,11 +821,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      tr(
-                        context,
-                        en: 'Could not load subagent manifests',
-                        zh: '无法读取子代理清单',
-                      ),
+                      context.l10n.extCouldNotLoadSubagentManifests,
                       style: RuyiTextStyles.body.copyWith(
                         fontWeight: FontWeight.w600,
                         color: palette.error,
@@ -879,11 +846,7 @@ class _ExtensionsSettingsPaneState extends State<ExtensionsSettingsPane> {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  tr(
-                    context,
-                    en: 'No subagent manifests. Add JSON files under ~/.ruyi/subagents or <workspace>/.ruyi/subagents.',
-                    zh: '尚未配置子代理清单；可在 ~/.ruyi/subagents 或 <workspace>/.ruyi/subagents 下添加 JSON 文件。',
-                  ),
+                  context.l10n.extNoSubagentManifestsAddJson,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -1029,7 +992,7 @@ class _ExtensionRow extends StatelessWidget {
                       const SizedBox(width: 4),
                       _ExtensionPill(
                         palette: palette,
-                        label: tr(context, en: 'disabled', zh: '已停用'),
+                        label: context.l10n.pluginsViewDisabled,
                       ),
                     ],
                   ],
@@ -1074,7 +1037,7 @@ class _ExtensionRow extends StatelessWidget {
             onChanged: busy ? null : onEnabledChanged,
           ),
           IconButton(
-            tooltip: tr(context, en: 'Edit extension', zh: '编辑扩展'),
+            tooltip: context.l10n.extEditExtension,
             onPressed: busy ? null : onEdit,
             icon: HugeIcon(
               icon: RuyiIcons.edit,
@@ -1083,7 +1046,7 @@ class _ExtensionRow extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: tr(context, en: 'Delete extension', zh: '删除扩展'),
+            tooltip: context.l10n.extDeleteExtension2,
             onPressed: busy ? null : onDelete,
             icon: HugeIcon(
               icon: RuyiIcons.delete,
@@ -1140,18 +1103,14 @@ class _SubagentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final modeColor = entry.readonly ? palette.success : palette.warning;
     final toolsLabel = entry.allowedTools.isEmpty
-        ? tr(context, en: 'Mode-default tools', zh: '按模式默认工具')
+        ? context.l10n.extModeDefaultTools
         : entry.allowedTools.join(', ');
     final modelLabel = entry.model.isEmpty
-        ? tr(context, en: 'default model', zh: '默认模型')
+        ? context.l10n.extDefaultModel
         : entry.model;
     final stepsLabel = entry.maxSteps > 0
-        ? tr(
-            context,
-            en: '≤ ${entry.maxSteps} steps',
-            zh: '上限 ${entry.maxSteps} 步',
-          )
-        : tr(context, en: 'default step limit', zh: '默认步数上限');
+        ? context.l10n.extSteps((entry.maxSteps).toString())
+        : context.l10n.extDefaultStepLimit;
     return Padding(
       key: ValueKey('subagent-manifest-${entry.id}'),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1193,8 +1152,8 @@ class _SubagentRow extends StatelessWidget {
                     _ExtensionPill(
                       palette: palette,
                       label: entry.readonly
-                          ? tr(context, en: 'read-only', zh: '只读')
-                          : tr(context, en: 'read/write', zh: '可读写'),
+                          ? context.l10n.extReadOnly
+                          : context.l10n.extReadWrite,
                       color: modeColor,
                     ),
                   ],
@@ -1335,37 +1294,25 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
     final version = _versionCtrl.text.trim();
     if (!RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$').hasMatch(id)) {
       setState(() {
-        _formError = tr(
-          context,
-          en: r'ID must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$',
-          zh: r'ID 必须匹配 ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$',
-        );
+        _formError = context.l10n.extIdMustMatchAZa;
       });
       return;
     }
     if (name.isEmpty) {
       setState(() {
-        _formError = tr(context, en: 'Name must not be empty', zh: '名称不能为空');
+        _formError = context.l10n.extNameMustNotBeEmpty;
       });
       return;
     }
     if (_kind == 'hook' && _commandCtrl.text.trim().isEmpty) {
       setState(() {
-        _formError = tr(
-          context,
-          en: 'Hook command must not be empty',
-          zh: 'Hook 命令不能为空',
-        );
+        _formError = context.l10n.extHookCommandMustNotBe;
       });
       return;
     }
     if (_kind == 'skill' && _skillPathCtrl.text.trim().isEmpty) {
       setState(() {
-        _formError = tr(
-          context,
-          en: 'Skill path must not be empty',
-          zh: 'Skill 路径不能为空',
-        );
+        _formError = context.l10n.extSkillPathMustNotBe;
       });
       return;
     }
@@ -1413,8 +1360,8 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
     return AlertDialog(
       title: Text(
         editing
-            ? tr(context, en: 'Edit extension', zh: '编辑扩展')
-            : tr(context, en: 'Add extension', zh: '添加扩展'),
+            ? context.l10n.extEditExtension
+            : context.l10n.extAddExtension,
       ),
       content: SizedBox(
         width: 560,
@@ -1432,7 +1379,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                       controller: _idCtrl,
                       enabled: !editing,
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'ID', zh: 'ID'),
+                        labelText: context.l10n.extId,
                         hintText: 'release-notes',
                         isDense: true,
                       ),
@@ -1444,7 +1391,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                     child: TextField(
                       controller: _versionCtrl,
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'Version', zh: '版本'),
+                        labelText: context.l10n.extVersion,
                         isDense: true,
                       ),
                     ),
@@ -1455,7 +1402,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
               TextField(
                 controller: _nameCtrl,
                 decoration: InputDecoration(
-                  labelText: tr(context, en: 'Name', zh: '名称'),
+                  labelText: context.l10n.extName,
                   isDense: true,
                 ),
               ),
@@ -1466,7 +1413,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                     child: DropdownButtonFormField<String>(
                       initialValue: _kind,
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'Kind', zh: '类型'),
+                        labelText: context.l10n.extKind,
                         isDense: true,
                       ),
                       items: [
@@ -1487,7 +1434,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        tr(context, en: 'Enabled', zh: '启用'),
+                        context.l10n.extEnabled,
                         style: RuyiTextStyles.label.copyWith(
                           color: palette.textPrimary,
                         ),
@@ -1505,7 +1452,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                 controller: _descriptionCtrl,
                 maxLines: 2,
                 decoration: InputDecoration(
-                  labelText: tr(context, en: 'Description', zh: '描述'),
+                  labelText: context.l10n.skillDescLabel,
                   isDense: true,
                 ),
               ),
@@ -1514,22 +1461,14 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                 TextField(
                   controller: _skillPathCtrl,
                   decoration: InputDecoration(
-                    labelText: tr(
-                      context,
-                      en: 'Skill directory (relative to manifest)',
-                      zh: 'Skill 目录（相对清单目录）',
-                    ),
+                    labelText: context.l10n.extSkillDirectoryRelativeToManifest,
                     hintText: 'release-notes-skill',
                     isDense: true,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  tr(
-                    context,
-                    en: 'The directory must stay inside ~/.ruyi/extensions and contain SKILL.md.',
-                    zh: '目录必须位于 ~/.ruyi/extensions 内并包含 SKILL.md。',
-                  ),
+                  context.l10n.extTheDirectoryMustStayInside,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -1540,68 +1479,44 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                 DropdownButtonFormField<String>(
                   initialValue: _event,
                   decoration: InputDecoration(
-                    labelText: tr(context, en: 'Event', zh: '事件'),
+                    labelText: context.l10n.extEvent,
                     isDense: true,
                   ),
                   items: [
                     DropdownMenuItem(
                       value: 'preTool',
                       child: Text(
-                        tr(
-                          context,
-                          en: 'preTool · before tool',
-                          zh: 'preTool · 调用前',
-                        ),
+                        context.l10n.extPretoolBeforeTool,
                       ),
                     ),
                     DropdownMenuItem(
                       value: 'postTool',
                       child: Text(
-                        tr(
-                          context,
-                          en: 'postTool · after tool',
-                          zh: 'postTool · 调用后',
-                        ),
+                        context.l10n.extPosttoolAfterTool,
                       ),
                     ),
                     DropdownMenuItem(
                       value: 'userPromptSubmit',
                       child: Text(
-                        tr(
-                          context,
-                          en: 'userPromptSubmit · before prompt',
-                          zh: 'userPromptSubmit · 提交提示词前',
-                        ),
+                        context.l10n.extUserpromptsubmitBeforePrompt,
                       ),
                     ),
                     DropdownMenuItem(
                       value: 'stop',
                       child: Text(
-                        tr(
-                          context,
-                          en: 'stop · after turn',
-                          zh: 'stop · 回合结束后',
-                        ),
+                        context.l10n.extStopAfterTurn,
                       ),
                     ),
                     DropdownMenuItem(
                       value: 'preLLM',
                       child: Text(
-                        tr(
-                          context,
-                          en: 'preLLM · before model call',
-                          zh: 'preLLM · 模型调用前',
-                        ),
+                        context.l10n.extPrellmBeforeModelCall,
                       ),
                     ),
                     DropdownMenuItem(
                       value: 'postLLM',
                       child: Text(
-                        tr(
-                          context,
-                          en: 'postLLM · after model call',
-                          zh: 'postLLM · 模型调用后',
-                        ),
+                        context.l10n.extPostllmAfterModelCall,
                       ),
                     ),
                   ],
@@ -1613,12 +1528,8 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                   const SizedBox(height: 10),
                   Text(
                     _tools.isEmpty
-                        ? tr(
-                            context,
-                            en: 'Tools · all supported tools (none selected)',
-                            zh: '工具 · 全部支持的工具（未选择）',
-                          )
-                        : tr(context, en: 'Tools', zh: '工具'),
+                        ? context.l10n.extToolsAllSupportedToolsNone
+                        : context.l10n.metricTools,
                     style: RuyiTextStyles.caption.copyWith(
                       color: palette.textSecondary,
                     ),
@@ -1655,7 +1566,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
                     color: palette.textPrimary,
                   ),
                   decoration: InputDecoration(
-                    labelText: tr(context, en: 'Command', zh: '命令'),
+                    labelText: context.l10n.extCommand,
                     alignLabelWithHint: true,
                   ),
                 ),
@@ -1663,7 +1574,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
               if (showCapabilities) ...[
                 const SizedBox(height: 12),
                 Text(
-                  tr(context, en: 'Capabilities', zh: '能力'),
+                  context.l10n.extCapabilities,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -1693,7 +1604,7 @@ class _ExtensionEditorDialogState extends State<_ExtensionEditorDialog> {
               ],
               const SizedBox(height: 16),
               Text(
-                tr(context, en: 'Limits (optional)', zh: '限制（可选）'),
+                context.l10n.extLimitsOptional,
                 style: RuyiTextStyles.caption.copyWith(
                   color: palette.textSecondary,
                 ),

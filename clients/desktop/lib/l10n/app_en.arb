@@ -419,5 +419,1373 @@
   "clearUnusedBlobs": "Clean unused cache",
   "updateChannel": "Update channel",
   "confirmDeleteTitle": "Confirm delete",
-  "@@locale": "en"
+  "@@locale": "en",
+  "uiFeedbackConfirm": "Confirm",
+  "providerAuthDlgHostClientIsNotConfigured": "Host client is not configured",
+  "providerAuthDlgOfficialAnthropicMessagesApiClaud": "Official Anthropic Messages API (Claude models).",
+  "connectHostDlgEnterAValidHttpOr": "Enter a valid http:// or https:// URL",
+  "connectHostDlgAttachToAnAlreadyRunning": "Attach to an already running remote or local ruyi-host daemon.",
+  "connectHostDlgShowToken": "Show token",
+  "connectHostDlgHideToken": "Hide token",
+  "connectHostDlgCopyLogs": "Copy logs",
+  "pluginsViewMcpRuntimeReloaded": "MCP runtime reloaded",
+  "pluginsViewReloadFailed": "Reload failed",
+  "pluginsViewMcpReloadFailed": "MCP reload failed",
+  "pluginsViewConnectionFailed": "Connection failed",
+  "pluginsViewHostApiIsNotConnected": "Host API is not connected",
+  "pluginsViewDeleteSkill": "Delete skill?",
+  "pluginsViewThisRemovesRuyiSkillsOnly": "This removes ~/.ruyi/skills/{sName}. Only user skills under ~/.ruyi can be deleted here.",
+  "@pluginsViewThisRemovesRuyiSkillsOnly": {
+    "placeholders": {
+      "sName": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsViewDeleteMcpServer": "Delete MCP server?",
+  "pluginsViewRemoveFromRuyiMcpJson": "Remove \"{entryName}\" from ~/.ruyi/mcp.json? Running sessions will lose its tools after reload.",
+  "@pluginsViewRemoveFromRuyiMcpJson": {
+    "placeholders": {
+      "entryName": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsViewFilterSkills": "Filter skills…",
+  "pluginsViewFilterMcpServers": "Filter MCP servers…",
+  "pluginsViewBackToWorkbench": "Back to workbench",
+  "pluginsViewClearSearch": "Clear search",
+  "pluginsViewReloadMcpRuntime": "Reload MCP runtime",
+  "pluginsViewExtensionsHookSkillRuntimeEnabled": "Extensions: hook / skill runtime enabled; tool / agent are validation previews only. Subagents: agent manifests run through subagent.parallel; the built-in kernel subagent tool still uses its fixed template.",
+  "pluginsViewAll": "All",
+  "pluginsViewSelectASkillToInspect": "Select a skill to inspect its instructions",
+  "pluginsViewEditSkill": "Edit skill",
+  "pluginsViewPathCopied": "Path copied",
+  "pluginsViewPreview": "Preview",
+  "pluginsViewSource": "Source",
+  "pluginsViewMcpRuntimeIsNotAttached": "MCP runtime is not attached. Changes are saved to ~/.ruyi/mcp.json and take effect after the host starts its MCP runtime.",
+  "pluginsViewConnectedTools": "Connected · {count} tools",
+  "@pluginsViewConnectedTools": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsViewConnecting": "connecting",
+  "pluginsViewError": "error",
+  "pluginsViewDisabled": "disabled",
+  "pluginsViewNotAttached": "not attached",
+  "pluginsViewInstructionsMarkdown": "Instructions (Markdown)",
+  "customProviderDlgProviderIdMustStartWith": "Provider ID must start with a lowercase letter/digit (a-z, 0-9, -, _).",
+  "customProviderDlgBaseUrlMustBeA": "Base URL must be a valid http:// or https:// URL.",
+  "customProviderDlgHostDaemonIsNotConnected": "Host daemon is not connected.",
+  "customProviderDlgEditProvider": "Edit Provider",
+  "customProviderDlgAddCustomProvider": "Add Custom Provider",
+  "customProviderDlgProviderId": "Provider ID",
+  "customProviderDlgDisplayName": "Display Name",
+  "customProviderDlgBaseUrl": "Base URL",
+  "customProviderDlgProtocol": "Protocol",
+  "customProviderDlgThinkingFormat": "Thinking Format",
+  "customProviderDlgNone": "None",
+  "customProviderDlgDeepseekObject": "DeepSeek object",
+  "customProviderDlgApiKey": "API Key",
+  "customProviderDlgLeaveBlankToKeepExisting": "Leave blank to keep existing key",
+  "customProviderDlgAuthOptionalLocalEndpoint": "Auth optional (local endpoint)",
+  "customProviderDlgModelsIdOrIdName": "Models (id or id:name, comma or newline separated)",
+  "customProviderDlgTesting": "Testing...",
+  "customProviderDlgTest": "Test",
+  "customProviderDlgSaving": "Saving...",
+  "extExtensionSaved": "Extension saved",
+  "extDeleteExtension": "Delete extension?",
+  "extThisRemovesRuyiExtensionsJson": "This removes ~/.ruyi/extensions/{entryId}.json immediately.",
+  "@extThisRemovesRuyiExtensionsJson": {
+    "placeholders": {
+      "entryId": {
+        "type": "String"
+      }
+    }
+  },
+  "extConnectToTheHostTo": "Connect to the host to manage user extension manifests in ~/.ruyi/extensions.",
+  "extCouldNotLoadExtensions": "Could not load extensions",
+  "extManageUserManifestsForHooks": "Manage user manifests for hooks, skills, tools and agents. Workspace .ruyi/extensions entries remain read-only here.",
+  "extReload": "Reload",
+  "extAddExtension": "Add extension",
+  "extEnableAll": "Enable all",
+  "extDisableAll": "Disable all",
+  "extNoExtensionManifests": "No extension manifests",
+  "extHookAndSkillManifestsTake": "Hook and skill manifests take effect immediately after saving; tool and agent manifests are validated previews.",
+  "extNoExtensions": "No {kindFilter} extensions",
+  "@extNoExtensions": {
+    "placeholders": {
+      "kindFilter": {
+        "type": "String"
+      }
+    }
+  },
+  "extSubagentManifests": "Subagent manifests",
+  "extReadOnlyListOfRuyi": "Read-only list of ~/.ruyi/subagents and workspace .ruyi/subagents manifests resolved by subagent.parallel. The built-in kernel subagent tool uses a fixed template.",
+  "extCouldNotLoadSubagentManifests": "Could not load subagent manifests",
+  "extNoSubagentManifestsAddJson": "No subagent manifests. Add JSON files under ~/.ruyi/subagents or <workspace>/.ruyi/subagents.",
+  "extEditExtension": "Edit extension",
+  "extDeleteExtension2": "Delete extension",
+  "extModeDefaultTools": "Mode-default tools",
+  "extDefaultModel": "default model",
+  "extSteps": "≤ {maxSteps} steps",
+  "@extSteps": {
+    "placeholders": {
+      "maxSteps": {
+        "type": "String"
+      }
+    }
+  },
+  "extDefaultStepLimit": "default step limit",
+  "extReadOnly": "read-only",
+  "extReadWrite": "read/write",
+  "extIdMustMatchAZa": "ID must match ^[a-zA-Z0-9][a-zA-Z0-9._-]'{'0,63'}'$",
+  "extNameMustNotBeEmpty": "Name must not be empty",
+  "extHookCommandMustNotBe": "Hook command must not be empty",
+  "extSkillPathMustNotBe": "Skill path must not be empty",
+  "extId": "ID",
+  "extVersion": "Version",
+  "extName": "Name",
+  "extKind": "Kind",
+  "extEnabled": "Enabled",
+  "extSkillDirectoryRelativeToManifest": "Skill directory (relative to manifest)",
+  "extTheDirectoryMustStayInside": "The directory must stay inside ~/.ruyi/extensions and contain SKILL.md.",
+  "extEvent": "Event",
+  "extPretoolBeforeTool": "preTool · before tool",
+  "extPosttoolAfterTool": "postTool · after tool",
+  "extUserpromptsubmitBeforePrompt": "userPromptSubmit · before prompt",
+  "extStopAfterTurn": "stop · after turn",
+  "extPrellmBeforeModelCall": "preLLM · before model call",
+  "extPostllmAfterModelCall": "postLLM · after model call",
+  "extToolsAllSupportedToolsNone": "Tools · all supported tools (none selected)",
+  "extCommand": "Command",
+  "extCapabilities": "Capabilities",
+  "extLimitsOptional": "Limits (optional)",
+  "hooksHookSaved": "Hook saved",
+  "hooksExtensionHookUpdated": "Extension Hook updated",
+  "hooksDeleteHook": "Delete Hook?",
+  "hooksThisRemovesTheHookFrom": "This removes the Hook from ~/.ruyi/hooks.json immediately.",
+  "hooksRuntimeStatisticsWillAppearHere": "Runtime statistics will appear here after the first Hook run (current host process only).",
+  "hooksConnectToTheHostTo": "Connect to the host to manage lifecycle hooks stored in ~/.ruyi/hooks.json.",
+  "hooksCouldNotLoadHooksJson": "Could not load hooks.json",
+  "hooksNoHooksConfigured": "No hooks configured",
+  "hooksCreateAHookToIntercept": "Create a Hook to intercept prompts, enrich tool results, or stop a turn early.",
+  "hooksNewHook": "New Hook",
+  "hooksBrowseExtensions": "Browse extensions",
+  "hooksShellCommandsRunBeforeOr": "Shell commands run before or after tool calls. Higher priority runs first; empty tool selection applies to all tools.",
+  "hooksExtensionHooks": "Extension Hooks",
+  "hooksHookKindManifestsFromRuyi": "Hook-kind manifests from ~/.ruyi/extensions (toggle here) and workspace .ruyi/extensions (read-only). Edit manifest contents in Extensions.",
+  "hooksRunsOkNonZeroErrors": "{total} runs · {ok} ok · {nonZero} non-zero · {errors} errors",
+  "@hooksRunsOkNonZeroErrors": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      },
+      "ok": {
+        "type": "String"
+      },
+      "nonZero": {
+        "type": "String"
+      },
+      "errors": {
+        "type": "String"
+      }
+    }
+  },
+  "hooksRuntimeStatistics": "Runtime statistics",
+  "hooksInMemoryCountersSinceHost": "In-memory counters since host start; reset on restart.",
+  "hooksIssues": "{event} ×{total} · {issues} issues",
+  "@hooksIssues": {
+    "placeholders": {
+      "event": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      },
+      "issues": {
+        "type": "String"
+      }
+    }
+  },
+  "hooksAllTools": "All tools",
+  "hooksEditHook": "Edit Hook",
+  "hooksDeleteHook2": "Delete Hook",
+  "hooksReadOnly": "Read-only",
+  "hooksEnabled": "Enabled",
+  "hooksDisabled": "Disabled",
+  "hooksPriority": "Priority",
+  "hooksToolsAllToolsNoneSelected": "Tools · all tools (none selected)",
+  "hooksCommandMustNotBeEmpty": "Command must not be empty",
+  "schedulesScheduleSaved": "Schedule saved",
+  "schedulesScheduleStarted": "Schedule started",
+  "schedulesStartedSession": "Started session {sessionId}",
+  "@schedulesStartedSession": {
+    "placeholders": {
+      "sessionId": {
+        "type": "String"
+      }
+    }
+  },
+  "schedulesDeleteSchedule": "Delete schedule?",
+  "schedulesThisRemovesTheScheduleImmediately": "This removes the schedule immediately. Sessions it created are kept.",
+  "schedulesConnectToTheHostTo": "Connect to the host to manage scheduled tasks stored in ~/.ruyi/schedules.json.",
+  "schedulesCouldNotLoadSchedules": "Could not load schedules",
+  "schedulesCronSchedulesCreateANew": "Cron schedules create a new session and enqueue the prompt while ruyi-host is running.",
+  "schedulesAddSchedule": "Add schedule",
+  "schedulesNoScheduledTasks": "No scheduled tasks",
+  "schedulesAddACronScheduleTo": "Add a cron schedule to start recurring work automatically.",
+  "schedulesUntitledSchedule": "Untitled schedule",
+  "schedulesDefaultWorkspace": "Default workspace",
+  "schedulesNext": "Next {next}",
+  "@schedulesNext": {
+    "placeholders": {
+      "next": {
+        "type": "String"
+      }
+    }
+  },
+  "schedulesPaused": "Paused",
+  "schedulesLast": "Last {last}",
+  "@schedulesLast": {
+    "placeholders": {
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "schedulesZone": "Zone {trim}",
+  "@schedulesZone": {
+    "placeholders": {
+      "trim": {
+        "type": "String"
+      }
+    }
+  },
+  "schedulesRunNow": "Run now",
+  "schedulesEditSchedule": "Edit schedule",
+  "schedulesDeleteSchedule2": "Delete schedule",
+  "schedulesCronMustNotBeEmpty": "Cron must not be empty",
+  "schedulesPromptMustNotBeEmpty": "Prompt must not be empty",
+  "schedulesWorkspaceRootMustBeAn": "Workspace root must be an absolute path",
+  "schedulesNameOptional": "Name (optional)",
+  "schedulesWeekdayStandupSummary": "Weekday standup summary",
+  "schedulesCronMinuteHourDayMonth": "Cron (minute hour day month weekday)",
+  "schedulesTimezoneOptionalIanaName": "Timezone (optional IANA name)",
+  "schedulesCronIsEvaluatedInThis": "Cron is evaluated in this timezone. Leave empty to use the host local timezone.",
+  "schedulesWorkspaceRootOptionalAbsolutePath": "Workspace root (optional absolute path)",
+  "schedulesLeaveEmptyToUseThe": "Leave empty to use the host default workspace.",
+  "schedulesPrompt": "Prompt",
+  "settingsdlgGeneral": "General",
+  "settingsdlgAppearance": "Appearance",
+  "settingsdlgExtensions": "Extensions",
+  "settingsdlgHook": "Hook",
+  "settingsdlgSchedules": "Schedules",
+  "settingsdlgChangesAreSavedAutomatically": "Changes are saved automatically",
+  "settingsdlgStable": "Stable",
+  "settingsdlgPreview": "Preview",
+  "settingsdlgHostIsNotConfigured": "Host is not configured",
+  "settingsdlgUnusedCacheFilesUnderRuyi": "Unused cache files under ~/.ruyi/blobs will be deleted. Session events are not modified.",
+  "settingsdlgDeletedUnusedCacheFiles": "Deleted {count} unused cache files",
+  "@settingsdlgDeletedUnusedCacheFiles": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsdlgDiagnosticsCopiedNoSecretsIncluded": "Diagnostics copied (no secrets included)",
+  "settingsdlgRunHealthCheck": "Run health check",
+  "settingsdlgCopyDiagnostics": "Copy diagnostics",
+  "settingsdlgNoFailuresRecorded": "no failures recorded",
+  "settingsdlgAllTrackedHealthy": "all {entriesLength} tracked healthy",
+  "@settingsdlgAllTrackedHealthy": {
+    "placeholders": {
+      "entriesLength": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsdlgDegraded": "{degradedLength}/{entriesLength} degraded",
+  "@settingsdlgDegraded": {
+    "placeholders": {
+      "degradedLength": {
+        "type": "String"
+      },
+      "entriesLength": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsdlgProviders": "providers",
+  "settingsdlgAddProvider": "Add provider",
+  "settingsdlgEditProvider": "Edit provider",
+  "settingsdlgUseRrggbbFormat": "Use #RRGGBB format",
+  "settingsdlgThemeJsonCopiedToClipboard": "Theme JSON copied to clipboard",
+  "settingsdlgThemeImported": "Theme imported",
+  "settingsdlgInvalidJson": "Invalid JSON: {eMessage}",
+  "@settingsdlgInvalidJson": {
+    "placeholders": {
+      "eMessage": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsdlgContrast": "Contrast",
+  "settingsdlgStrongerBordersAndHigherText": "Stronger borders and higher text contrast",
+  "settingsdlgStandard": "Standard",
+  "settingsdlgHigh": "High",
+  "settingsdlgReduceMotion": "Reduce motion",
+  "settingsdlgDisableNonEssentialAnimationsAnd": "Disable non-essential animations and page transitions",
+  "settingsdlgAccentColor": "Accent color",
+  "settingsdlgCustomHex": "Custom hex",
+  "settingsdlgApply": "Apply",
+  "settingsdlgUiFont": "UI font",
+  "settingsdlgSystemDefault": "System default",
+  "settingsdlgCodeFont": "Code font",
+  "settingsdlgCodeFontSize": "Code font size",
+  "settingsdlgDecrease": "Decrease",
+  "settingsdlgIncrease": "Increase",
+  "settingsdlgImportJson": "Import JSON",
+  "settingsdlgExportJson": "Export JSON",
+  "settingsdlgResetDefaults": "Reset defaults",
+  "settingsdlgPrimary": "Primary",
+  "settingsdlgShapeTheNextStep": "Shape the next step",
+  "settingsdlgReadyWhenYouAreHere": "Ready when you are — here is the plan.",
+  "settingsdlgImportThemeJson": "Import theme JSON",
+  "settingsdlgImport": "Import",
+  "wbPageWindowIsTooNarrowTo": "Window is too narrow to show the sidebar",
+  "wbPageHostIsNotConnected": "Host is not connected",
+  "wbPageWindow": "Window",
+  "wbPageResizeSidebar": "Resize sidebar",
+  "wbPageResizeInspector": "Resize inspector",
+  "cmddlgActions": "Actions",
+  "cmddlgNewReplaySession": "New replay session",
+  "cmddlgOpenFiles": "Open Files",
+  "cmddlgOpenBrowser": "Open Browser",
+  "cmddlgExportSessionAsMarkdownReport": "Export session as Markdown report",
+  "cmddlgSessions": "Sessions",
+  "cmddlgUntitledSession": "Untitled session",
+  "cmddlgSkills": "Skills",
+  "cmddlgFiles": "Files",
+  "cmddlgMessages": "Messages",
+  "cmddlgMessageResult": "Message result",
+  "cmddlgUser": "User",
+  "cmddlgAssistant": "Assistant",
+  "cmddlgTitles": "Titles",
+  "cmddlgNoMatchingCommands": "No matching commands",
+  "cmddlgLoadingMessages": "Loading messages…",
+  "cmddlgLoadMoreMessages": "Load more messages",
+  "cmddlgSelectOpenEscClose": "↑↓ Select · ⏎ Open · esc Close",
+  "cmddlgResults": "{entriesLength} results",
+  "@cmddlgResults": {
+    "placeholders": {
+      "entriesLength": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpSwitchPresetToPlanMode": "Switch preset to plan mode",
+  "cmpSwitchPresetToBuildMode": "Switch preset to build mode",
+  "cmpCompactConversationContext": "Compact conversation context",
+  "cmpCreateADryRunSession": "Create a dry-run session",
+  "cmpCreateAReplaySession": "Create a replay session",
+  "cmpCreateANewSession": "Create a new session",
+  "cmpSkill": "Skill",
+  "cmpAttachmentSkipped": "Attachment \"{name}\" skipped: {reason}",
+  "@cmpAttachmentSkipped": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpUnsupportedType": "unsupported type {mime}",
+  "@cmpUnsupportedType": {
+    "placeholders": {
+      "mime": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpExceeds10MbLimit": "exceeds 10 MB limit",
+  "cmpUnableToOpenFilePicker": "Unable to open file picker",
+  "cmpSendFailedDraftRestored": "Send failed — draft restored",
+  "cmpNoMatchingWorkspaceFiles": "No matching workspace files",
+  "cmpNewReplaySession": "New Replay Session",
+  "cmpAttachFiles": "Attach files…",
+  "cmpMode": "Mode",
+  "cmpBuild": "Build",
+  "cmpEditFilesAndRunTools": "Edit files and run tools",
+  "cmpPlan": "Plan",
+  "cmpReadOnlyPlanningMode": "Read-only planning mode",
+  "cmpApproval": "Approval",
+  "cmpAsk": "Ask",
+  "cmpConfirmBeforeSensitiveOps": "Confirm before sensitive ops",
+  "cmpNeverAskDeny": "Never ask (deny)",
+  "cmpApprovalRequiredActionsAreRejected": "Approval-required actions are rejected without prompting",
+  "cmpDeny": "Deny",
+  "cmpDelivery": "Delivery",
+  "cmpSteer": "Steer",
+  "cmpInterruptAndGuideNow": "Interrupt and guide now",
+  "cmpQueue": "Queue",
+  "cmpWaitForCurrentTurnTo": "Wait for current turn to finish",
+  "cmpReasoningEffortHigherIsSlower": "Reasoning effort: higher is slower, usually more stable",
+  "cmpReasoningEffort": "Reasoning effort",
+  "cmpAuto": "Auto",
+  "cmpModelDefault": "Model default",
+  "cmpOff": "Off",
+  "cmpFastestReply": "Fastest reply",
+  "cmpLow": "Low",
+  "cmpLightThinking": "Light thinking",
+  "cmpMedium": "Medium",
+  "cmpBalancedDepth": "Balanced depth",
+  "cmpHigh": "High",
+  "cmpDeepReasoning": "Deep reasoning",
+  "cmpMax": "Max",
+  "cmpMaximumBudget": "Maximum budget",
+  "cmpReasoning": "Reasoning: {valueLabel}",
+  "@cmpReasoning": {
+    "placeholders": {
+      "valueLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpSwitchWorkspace": "Switch workspace",
+  "cmpContextWindowLimitTok": "Context window limit: {contextLimit} tok",
+  "@cmpContextWindowLimitTok": {
+    "placeholders": {
+      "contextLimit": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpTotalCacheNA": "Total {totalTokensText} · Cache n/a",
+  "@cmpTotalCacheNA": {
+    "placeholders": {
+      "totalTokensText": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpctrlStartingHost": "Starting host…",
+  "cmpctrlStartingLocalHost": "Starting local host",
+  "cmpctrlResponseTimeout": "{endpointLabel} · Response timeout",
+  "@cmpctrlResponseTimeout": {
+    "placeholders": {
+      "endpointLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpctrlConnectionIssue": "{endpointLabel} · Connection issue",
+  "@cmpctrlConnectionIssue": {
+    "placeholders": {
+      "endpointLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpctrlLocalConnected": "Local · Connected",
+  "cmpctrlHostConnection": "Host connection",
+  "cmpctrlHostOffline": "Host offline",
+  "cmpPickersNoConfiguredModelsAddA": "No configured models. Add a provider key in Settings.",
+  "cmpPickersContextDetails": "Context details",
+  "cmpPickersContext": "Context {usagePct}%",
+  "@cmpPickersContext": {
+    "placeholders": {
+      "usagePct": {
+        "type": "String"
+      }
+    }
+  },
+  "contextBreakdownDlgContextBreakdown": "Context Breakdown",
+  "contextBreakdownDlgCurrentWindow": "Current window",
+  "contextBreakdownDlgUsedInWindow": "Used in window",
+  "contextBreakdownDlgRemainingWindow": "Remaining window",
+  "contextBreakdownDlgSessionCumulative": "Session cumulative",
+  "contextBreakdownDlgCacheRead": "Cache read",
+  "contextBreakdownDlgCacheWrite": "Cache write",
+  "contextBreakdownDlgFreshInput": "Fresh input",
+  "contextBreakdownDlgModelOutput": "Model output",
+  "contextBreakdownDlgCost": "cost",
+  "contextBreakdownDlgCacheHit": "cache hit",
+  "contextBreakdownDlgCompactions": "compactions",
+  "contextBreakdownDlgSeriesStarts": "series starts",
+  "contextBreakdownDlgToolCalls": "tool calls",
+  "contextBreakdownDlgEnabledSkills": "enabled skills",
+  "filePreviewDlgNoFilePathAvailable": "No file path available",
+  "filePreviewDlgFileNotFoundOnDisk": "File not found on disk",
+  "filePreviewDlgTruncatedForPreview": "truncated for preview",
+  "filePreviewDlgReferenceAddedToComposer": "Reference added to composer",
+  "filePreviewDlgAddToChat": "Add to chat",
+  "filePreviewDlgUnableToDecodeImage": "Unable to decode image",
+  "filePreviewDlgPdfHtmlPreviewsOpenIn": "PDF/HTML previews open in your default app.",
+  "filePreviewDlgEmptyTable": "Empty table",
+  "filesTabNewFolder": "New folder",
+  "filesTabNewFile": "New file",
+  "filesTabRenameMove": "Rename / move",
+  "filesTabDelete": "Delete \"{relPath}\"?",
+  "@filesTabDelete": {
+    "placeholders": {
+      "relPath": {
+        "type": "String"
+      }
+    }
+  },
+  "filesTabThisPermanentlyRemovesTheFile": "This permanently removes the file or directory from the workspace.",
+  "filesTabFilterFiles": "Filter files…",
+  "filesTabOpenAWorkspaceFirst": "Open a workspace first",
+  "filesTabNoMatchingFiles": "No matching files",
+  "filesTabChooseAProjectFolderTo": "Choose a project folder to browse and edit files.",
+  "filesTabTryADifferentFilterKeyword": "Try a different filter keyword or refresh.",
+  "filesTabAddReference": "Add @ reference",
+  "filesTabCommitWorkspaceChanges": "Commit workspace changes",
+  "filesTabStagesAndCommitsAllUncommitted": "Stages and commits all uncommitted changes in this session workspace. Review the Uncommitted diff first.",
+  "filesTabCommitMessage": "Commit message",
+  "filesTabCommit": "Commit",
+  "jobsTabBackgroundJobsAndTheirOutput": "Background jobs and their output appear here.",
+  "jobsTabRunning": "running",
+  "jobsTabExited": "exited",
+  "jobsTabKilled": "killed",
+  "jobsTabNewline": "↵ newline",
+  "reviewTabReviewComment": "Review comment",
+  "reviewTabDescribeTheIssueOrFollow": "Describe the issue or follow-up…",
+  "reviewTabReviewCommentSaved": "Review comment saved",
+  "reviewTabCommentAddedToComposer": "Comment added to composer",
+  "reviewTabReviewComments": "Review comments:\n",
+  "reviewTabReviewCommentsAddedToComposer": "{commentsLength} review comments added to composer",
+  "@reviewTabReviewCommentsAddedToComposer": {
+    "placeholders": {
+      "commentsLength": {
+        "type": "String"
+      }
+    }
+  },
+  "reviewTabRevertThisFile": "Revert this file?",
+  "reviewTabStagesARevertOfTo": "Stages a revert of \"{path}\" to snapshot {arg2}. Other files stay unchanged; you can cancel before committing.",
+  "@reviewTabStagesARevertOfTo": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "arg2": {
+        "type": "String"
+      }
+    }
+  },
+  "reviewTabStageFileRevert": "Stage file revert",
+  "reviewTabMergeWorktreeBack": "Merge worktree back?",
+  "reviewTabMergeIntoInTheMain": "Merge {wtBranch} into {base} in {repoRoot}. The main repository must be clean and checked out on {base}; conflicts are rejected before touching it.",
+  "@reviewTabMergeIntoInTheMain": {
+    "placeholders": {
+      "wtBranch": {
+        "type": "String"
+      },
+      "base": {
+        "type": "String"
+      },
+      "repoRoot": {
+        "type": "String"
+      }
+    }
+  },
+  "reviewTabMerge": "Merge",
+  "reviewTabNoFilesChangedInThis": "No files changed in this turn",
+  "reviewTabNoFileChangesInThis": "No file changes in this session",
+  "reviewTabNoUncommittedChanges": "No uncommitted changes",
+  "reviewTabSwitchScopeAboveOrReview": "Switch scope above, or review changes in another scope.",
+  "reviewTabViewUncommitted": "View uncommitted ({worktreeDirtyCount})",
+  "@reviewTabViewUncommitted": {
+    "placeholders": {
+      "worktreeDirtyCount": {
+        "type": "String"
+      }
+    }
+  },
+  "reviewTabAddCommentToChat": "Add comment to chat",
+  "reviewTabNoUncommittedChangesToCommit": "No uncommitted changes to commit",
+  "reviewTabCommitChanges": "Commit changes",
+  "reviewTabThisTurn": "This turn",
+  "reviewTabSession": "Session",
+  "reviewTabUncommitted": "Uncommitted",
+  "reviewTabSnapshotHistory": "Snapshot history",
+  "reviewTabNoSnapshots": "No snapshots",
+  "reviewTabSnapshotIdCopied": "Snapshot ID copied",
+  "reviewTabWidenThePanel560pxTo": "Widen the panel (≥ 560px) to use split diff",
+  "reviewTabDiffOutputWasTruncated1": "Diff output was truncated (1 MB limit). Review the rest in your editor or narrow the scope.",
+  "reviewTabUntrackedFiles": "Untracked files ({untrackedpathsLength})",
+  "@reviewTabUntrackedFiles": {
+    "placeholders": {
+      "untrackedpathsLength": {
+        "type": "String"
+      }
+    }
+  },
+  "reviewTabSendToChat": "Send to chat",
+  "reviewTabFileActions": "File actions",
+  "reviewTabRevertFileToSnapshot": "Revert file to snapshot",
+  "reviewTabCopyFileDiff": "Copy file diff",
+  "reviewTabAddReviewComment": "Add review comment",
+  "reviewTabPreviewFile": "Preview file",
+  "reviewTabFileDiffCopied": "File diff copied",
+  "inspFileViewerFileNotFoundOnDisk": "File not found on disk",
+  "inspFileViewerDiscardUnsavedChanges": "Discard unsaved changes?",
+  "inspFileViewerYouHaveUnsavedEditsIn": "You have unsaved edits in \"{relativePath}\".",
+  "@inspFileViewerYouHaveUnsavedEditsIn": {
+    "placeholders": {
+      "relativePath": {
+        "type": "String"
+      }
+    }
+  },
+  "inspFileViewerDiscard": "Discard",
+  "inspFileViewerFileSaved": "File saved",
+  "inspFileViewerSaveFailed": "Save failed: {e}",
+  "@inspFileViewerSaveFailed": {
+    "placeholders": {
+      "e": {
+        "type": "String"
+      }
+    }
+  },
+  "inspFileViewerBackToFiles": "Back to files",
+  "inspFileViewerEditInline": "Edit inline",
+  "inspFileViewerOpenInDialog": "Open in dialog",
+  "inspFileViewerPreviewTruncatedAt200Kb": "Preview truncated at 200 KB (read-only)",
+  "inspPreviewTabOnlyHttpAndHttpsUrls": "Only http:// and https:// URLs are supported in Preview.",
+  "inspPreviewTabBack": "Back",
+  "inspPreviewTabForward": "Forward",
+  "inspPreviewTabHttpLocalhost3000": "http://localhost:3000",
+  "inspPreviewTabCopyUrl": "Copy URL",
+  "inspPreviewTabOpenInExternalBrowser": "Open in external browser",
+  "inspPreviewTabDismiss": "Dismiss",
+  "inspPreviewTabPreviewUnavailable": "Preview unavailable",
+  "inspPreviewTabEmbeddedWebviewIsAvailableIn": "Embedded WebView is available in the macOS desktop app.",
+  "inspPreviewTabPreviewALiveAppOr": "Preview a live app or URL",
+  "inspPreviewTabEnterAUrlAboveOr": "Enter a URL above or start a dev server in the Terminal tab.",
+  "inspShellNewTab": "New tab",
+  "inspShellCloseTab": "Close tab",
+  "inspTabSpecNewTab": "New Tab",
+  "inspTabSpecReview": "Review",
+  "inspTabSpecTerminal": "Terminal",
+  "inspTabSpecBrowser": "Browser",
+  "inspTerminalTabShell": "Shell",
+  "inspTerminalTabAgents": "Agents",
+  "inspTerminalTabNoActiveSession": "No active session",
+  "inspTerminalTabSelectASessionToView": "Select a session to view subagent runs.",
+  "inspTerminalTabFailedToLoadSubagents": "Failed to load subagents",
+  "inspTerminalTabNoSubagentRunsYet": "No subagent runs yet",
+  "inspTerminalTabParallelAndDelegatedSubagentRuns": "Parallel and delegated subagent runs for this session will appear here.",
+  "inspTerminalTabStartedNewShellSession": "Started new shell session",
+  "inspTerminalTabNoActiveSession2": "No active session",
+  "inspTerminalTabSelectASessionToOpen": "Select a session to open an interactive shell.",
+  "inspTerminalTabConnectingShell": "Connecting shell…",
+  "inspTerminalTabExited": "exited",
+  "inspTerminalTabClearTerminal": "Clear terminal",
+  "inspTerminalTabNewRestartShell": "New / restart shell",
+  "interactionDockActionRequiresYourApproval": "Action requires your approval",
+  "interactionDockAllow": "allow",
+  "interactionDockAlways": "always",
+  "interactionDockDeny": "deny",
+  "interactionDockCardsCopied": "Copied",
+  "interactionDockCardsCopyResource": "Copy resource",
+  "interactionDockCardsRiskExecDelete": "Risk: exec/delete",
+  "interactionDockCardsRiskNetwork": "Risk: network",
+  "interactionDockCardsRiskWrite": "Risk: write",
+  "interactionDockCardsRiskReview": "Risk: review",
+  "interactionDockCardsReason": "Reason",
+  "interactionDockCardsSingleChoice": "Single choice",
+  "interactionDockCardsMultiSelect": "Multi-select",
+  "keyboardShortcutsDlgSearchInConversation": "Search in conversation",
+  "keyboardShortcutsDlgInspectorNewTabReviewTermina": "Inspector: New Tab / Review / Terminal / Files / Browser",
+  "keyboardShortcutsDlgToggleInspector": "Toggle inspector",
+  "keyboardShortcutsDlgGlobalQuickComposer": "Global quick composer",
+  "keyboardShortcutsDlgAllowTheFirstPendingApproval": "Allow the first pending approval",
+  "keyboardShortcutsDlgAlwaysAllowTheFirstPending": "Always allow the first pending approval",
+  "keyboardShortcutsDlgDenyTheFirstPendingApproval": "Deny the first pending approval",
+  "keyboardShortcutsDlgShortcutHelp": "Shortcut help",
+  "keyboardShortcutsDlgKeyboardShortcuts": "Keyboard shortcuts",
+  "mermaidPreviewMermaidPreviewSupportsFlowchartGra": "Mermaid preview supports flowchart/graph diagrams. Showing source only.",
+  "mermaidPreviewMermaidFlowchartPreview": "Mermaid flowchart preview",
+  "newSessionDlgWorkspacePathIsRequired": "Workspace path is required",
+  "newSessionDlgWorkspace": "Workspace",
+  "newSessionDlgWorktreeIsolation": "Worktree isolation",
+  "newSessionDlgSeparateGitBranchDirectory": "Separate git branch & directory",
+  "newSessionDlgPreset": "Preset",
+  "newSessionDlgApprovalRequiredActionsAreRejected": "Approval-required actions are rejected without prompting.",
+  "newSessionDlgSensitiveActionsAskForConfirmation": "Sensitive actions ask for confirmation.",
+  "newSessionDlgDeny": "Deny",
+  "newSessionDlgMoreOptions": "More options",
+  "newSessionDlgExecutionMode": "Execution mode",
+  "newSessionDlgSimulateWithoutModifyingFiles": "Simulate without modifying files",
+  "newSessionDlgReplayRecordedFixtures": "Replay recorded fixtures",
+  "newSessionDlgModel": "Model",
+  "newSessionDlgReasoning": "Reasoning",
+  "newSessionDlgInitialPromptOptional": "Initial prompt (optional)",
+  "newSessionDlgDescribeTheTaskOrStart": "Describe the task, or start with /skill-name…",
+  "sessionErrorCardModelResponseTimedOut": "Model response timed out",
+  "sessionErrorCardHostConnectionLost": "Host connection lost",
+  "sessionErrorCardConnectionIssue": "Connection issue",
+  "sessionErrorCardTheModelStreamStoppedResponding": "The model stream stopped responding. Your conversation is preserved.",
+  "sessionErrorCardTheDesktopAppCannotReach": "The desktop app cannot reach ruyi-host. Check that the host is running.",
+  "sessionErrorCardThisRequestCouldNotFinish": "This request could not finish. Retry or switch models.",
+  "sessionErrorCardTechnicalDetails": "Technical details",
+  "sessionErrorCardCheckHostConnection": "Check host connection",
+  "sessionErrorCardSwitchModel": "Switch model",
+  "sessionMarkdownExportSelectASessionFirst": "Select a session first",
+  "sessionMarkdownExportSessionReportExportedToMark": "Session report exported to Markdown",
+  "sessionOverviewPnlSkillsMcp": "Skills & MCP",
+  "sessionOverviewPnlNoSkillsUsedOrMcp": "No skills used or MCP connected yet",
+  "sessionOverviewPnlContextUsage": "Context usage",
+  "sessionOverviewPnlTotal": " · total {totalTokens}",
+  "@sessionOverviewPnlTotal": {
+    "placeholders": {
+      "totalTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionOverviewPnlTurnActivity": "Turn activity",
+  "sessionOverviewPnlEachBarIsOneTurn": "Each bar is one turn; height is token usage; colors split cache read, new input, and output.",
+  "sessionOverviewPnlTimeline": "Timeline",
+  "sessionOverviewPnlNewInput": "New input",
+  "sessionOverviewPnlTools": "tools",
+  "sessionOverviewPnlSkills": "skills",
+  "sessionOverviewPnlTurns": "turns",
+  "sessionOverviewPnlTurnTok": "Turn {turnIndex} · {compactTotal} tok",
+  "@sessionOverviewPnlTurnTok": {
+    "placeholders": {
+      "turnIndex": {
+        "type": "String"
+      },
+      "compactTotal": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionOverviewPnlCache": "cache {c}",
+  "@sessionOverviewPnlCache": {
+    "placeholders": {
+      "c": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionOverviewPnlIn": "in {i}",
+  "@sessionOverviewPnlIn": {
+    "placeholders": {
+      "i": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionOverviewPnlOut": "out {o}",
+  "@sessionOverviewPnlOut": {
+    "placeholders": {
+      "o": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionOverviewPnlEffects": "{effectCount} effects",
+  "@sessionOverviewPnlEffects": {
+    "placeholders": {
+      "effectCount": {
+        "type": "String"
+      }
+    }
+  },
+  "sessionOverviewPnlExecutionTrace": "Execution Trace",
+  "sessionOverviewPnlNoTurnTraceRecordedYet": "No turn trace recorded yet.",
+  "sessionOverviewPnlCache2": "cache",
+  "sbAlsoRemoveWorktree": "Also remove worktree",
+  "sbRefusedWhileItHasUncommitted": "Refused while it has uncommitted changes",
+  "sbSessionTitle": "Session title",
+  "sbNewWorktreeSession": "New Worktree session…",
+  "sbFiltersTheSessionListOnly": "Filters the session list only; press ⌘K for global search",
+  "sbRunning": "Running",
+  "sbUnread": "Unread",
+  "sbNoRunningSessions": "No running sessions",
+  "sbNoUnreadSessions": "No unread sessions",
+  "sbClearFilters": "Clear filters",
+  "sbShowAll": "Show all",
+  "sbsUnpin": "Unpin",
+  "sbsPin": "Pin",
+  "tlCardItemSubagentFailed": "Subagent failed",
+  "tlCardItemSubagent": "Subagent",
+  "tlCardItemSubagentTrace": "SUBAGENT TRACE",
+  "tlCardItemTurnStarted": "Turn {arg1} started",
+  "@tlCardItemTurnStarted": {
+    "placeholders": {
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemContextCompacted": "Context compacted ({strategy})",
+  "@tlCardItemContextCompacted": {
+    "placeholders": {
+      "strategy": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemContextCompacted2": "Context compacted",
+  "tlCardItemCompleted": "Completed",
+  "tlCardItemInterrupted": "Interrupted",
+  "tlCardItemStoppedAtBudgetLimit": "Stopped at budget limit",
+  "tlCardItemEndedWithError": "Ended with error",
+  "tlCardItemBackgroundJobStarted": "Background job started",
+  "tlCardItemBackgroundJobExited": "Background job exited",
+  "tlCardItemBackgroundJobFinished": "Background job finished",
+  "tlCardItemBackgroundJobFailedExit": "Background job failed (exit {exitCode})",
+  "@tlCardItemBackgroundJobFailedExit": {
+    "placeholders": {
+      "exitCode": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemBackgroundJobStopped": "Background job stopped",
+  "tlCardItemBackgroundJobStopped2": "Background job stopped · {rawLabel}",
+  "@tlCardItemBackgroundJobStopped2": {
+    "placeholders": {
+      "rawLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemQuestionAsked": "Question asked",
+  "tlCardItemQuestion": "Question · {preview}",
+  "@tlCardItemQuestion": {
+    "placeholders": {
+      "preview": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemApprovalPolicyNeverApprovalGated": "Approval policy: never (approval-gated commands are rejected)",
+  "tlCardItemApprovalPolicyAskBeforeRunning": "Approval policy: ask before running commands",
+  "tlCardItemStepCheckpointContinuing": "Step checkpoint{stepText} · continuing",
+  "@tlCardItemStepCheckpointContinuing": {
+    "placeholders": {
+      "stepText": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemNoProgress": "no progress",
+  "tlCardItemRepeatedFailure": "repeated failure",
+  "tlCardItemLoopGuard": "Loop guard",
+  "tlCardItemLoopGuard2": "Loop guard · {guard}",
+  "@tlCardItemLoopGuard2": {
+    "placeholders": {
+      "guard": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemLoopGuard3": "Loop guard · {guard} · {answer}",
+  "@tlCardItemLoopGuard3": {
+    "placeholders": {
+      "guard": {
+        "type": "String"
+      },
+      "answer": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemModelOrThinkingChanged": "model or thinking changed",
+  "tlCardItemToolSchemasChanged": "tool schemas changed",
+  "tlCardItemContextCompacted3": "context compacted",
+  "tlCardItemReasoningReplayRepaired": "reasoning replay repaired",
+  "tlCardItemHistoryReverted": "history reverted",
+  "tlCardItemFirstRequest": "first request",
+  "tlCardItemNewCacheSeries": "New cache series",
+  "tlCardItemRequestPrefixChanged": "request prefix changed",
+  "tlCardItemRequestSeries": "Request series · {seriesReasonLabel}",
+  "@tlCardItemRequestSeries": {
+    "placeholders": {
+      "seriesReasonLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemRequestSeries2": "Request series",
+  "tlCardItemFirstRequestCacheNA": "first request {inputTokens} · cache n/a",
+  "@tlCardItemFirstRequestCacheNA": {
+    "placeholders": {
+      "inputTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemHeaderChangesStartANew": "Header changes start a new request series. Actual prompt-cache reuse is measured from provider usage: first request {inputTokens} input, {cacheReadTokens} cached, {inputTokens2} uncached.",
+  "@tlCardItemHeaderChangesStartANew": {
+    "placeholders": {
+      "inputTokens": {
+        "type": "String"
+      },
+      "cacheReadTokens": {
+        "type": "String"
+      },
+      "inputTokens2": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemHeaderChangesStartANew2": "Header changes start a new request series. First request: {inputTokens} input; provider did not report cache usage.",
+  "@tlCardItemHeaderChangesStartANew2": {
+    "placeholders": {
+      "inputTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemCompactionSummary": "Compaction summary",
+  "tlCardItemDenied": "Denied",
+  "tlCardItemAllowed": "Allowed",
+  "tlCardItemCancelled": "Cancelled",
+  "tlCardItemPending": "Pending",
+  "tlCardItemArgs": "ARGS",
+  "tlCardItemDeniedByApprovalPolicyThe": "Denied by approval policy; the command was not run.",
+  "tlCardItemDetails": "Details",
+  "tlCardItemError": "ERROR",
+  "tlCardItemOutput": "OUTPUT",
+  "tlCardItemNotFound": "not found",
+  "tlCardItemStopped": "Stopped",
+  "tlCardItemRequestTimedOut": "Request timed out",
+  "tlCardItemApprovalBlockedThisTurn": "Approval blocked this turn",
+  "tlCardItemTurnBudgetExhausted": "Turn budget exhausted",
+  "tlCardItemStepLimitReached": "Step limit reached",
+  "tlCardItemTimeLimitReached": "Time limit reached",
+  "tlCardItemNoProgressDetected": "No progress detected",
+  "tlCardItemRepeatedFailureDetected": "Repeated failure detected",
+  "tlCardItemGenerationStoppedBeforeCompletion": "Generation stopped before completion.",
+  "tlCardItemTheModelTookTooLong": "The model took too long to respond. Try again.",
+  "tlCardItemCurrentApprovalPolicyIsAuto": "Current approval policy is auto-deny, so {approvalCount} approval-required action(s) were not executed. Switch to Ask and retry.",
+  "@tlCardItemCurrentApprovalPolicyIsAuto": {
+    "placeholders": {
+      "approvalCount": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemActionSWereRejectedAnd": "{approvalCount} action(s) were rejected and not executed. Confirm permissions before retrying.",
+  "@tlCardItemActionSWereRejectedAnd": {
+    "placeholders": {
+      "approvalCount": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemEffectiveTokensExceededTheTurn": "Effective tokens exceeded the turn budget, so execution stopped. Completed work is kept; narrow the task or send “continue” for another turn.",
+  "tlCardItemThisTurnReachedTheStep": "This turn reached the step limit and paused. Completed work is kept; send “continue” for another turn.",
+  "tlCardItemThisTurnReachedTheTime": "This turn reached the time limit and paused. Send “continue” to keep going in a new turn.",
+  "tlCardItemSwitchToAsk": "Switch to Ask",
+  "tlCardItemHideDetails": "Hide details",
+  "tlCardItemPlan": "Plan",
+  "tlCardItemApproveToSwitchToBuild": "Approve to switch to Build and continue automatically.",
+  "tlCardItemApproving": "Approving…",
+  "tlCardItemApproveBuild": "Approve & build",
+  "tlCardItemPreEditSnapshot": "Pre-edit snapshot",
+  "tlCardItemPostEditSnapshot": "Post-edit snapshot",
+  "tlCardItemSnapshot": "Snapshot",
+  "tlCardItemModelCall": "Model call",
+  "tlCardItemWorkspaceCheck": "Workspace check",
+  "tlCardItemIn": "in {inputTokens}",
+  "@tlCardItemIn": {
+    "placeholders": {
+      "inputTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemOut": "out {outputTokens}",
+  "@tlCardItemOut": {
+    "placeholders": {
+      "outputTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemCache": "{round}% cache",
+  "@tlCardItemCache": {
+    "placeholders": {
+      "round": {
+        "type": "String"
+      }
+    }
+  },
+  "tlListChromeGoalCompleted": "Goal completed",
+  "tlListChromeGoalPaused": "Goal paused",
+  "tlListChromeGoalInProgress": "Goal in progress",
+  "tlListChromeRounds": "rounds {rounds}",
+  "@tlListChromeRounds": {
+    "placeholders": {
+      "rounds": {
+        "type": "String"
+      }
+    }
+  },
+  "tlListChromeResuming": "Resuming…",
+  "tlListChromeResumeGoal": "Resume goal",
+  "tlListChromePausing": "Pausing…",
+  "tlListChromePauseGoal": "Pause goal",
+  "tlListChromeStopping": "Stopping…",
+  "tlListChromeStopGoal": "Stop goal",
+  "tlListChromeLoadingEarlierEvents": "Loading earlier events…",
+  "tlListChromeLoadEarlierEvents": "Load earlier events",
+  "tlMarkdownDisableLineWrap": "Disable line wrap",
+  "tlMarkdownWrapLongLines": "Wrap long lines",
+  "tlMarkdownWrap": "Wrap",
+  "tlMarkdownShiftScrollOrDragThe": "Shift+scroll or drag the scrollbar to pan",
+  "tlPaneExplainThisRepo": "Explain this repo",
+  "tlPaneExplainTheStructureOfThis": "Explain the structure of this repository and its key entry points.",
+  "tlPaneReviewUncommittedChanges": "Review uncommitted changes",
+  "tlPaneReviewTheUncommittedChangesIn": "Review the uncommitted changes in this workspace and call out risks.",
+  "tlPaneRunTestsAndDiagnose": "Run tests and diagnose",
+  "tlPaneFindTheRelevantTestCommand": "Find the relevant test command, run it, and diagnose any failures.",
+  "tlPaneCommandCenter": "Command center",
+  "tlPaneOpenWorkspace": "Open workspace",
+  "tlPaneTipRealTurnsRunIn": "Tip: real turns run in your workspace with shadow-git snapshots; use /dry-run to simulate or /replay to reuse recorded effects.",
+  "tlPaneNoMessagesMatch": "No messages match \"{searchQuery}\"",
+  "@tlPaneNoMessagesMatch": {
+    "placeholders": {
+      "searchQuery": {
+        "type": "String"
+      }
+    }
+  },
+  "tlPaneSearchInConversation": "Search in conversation…",
+  "tlPanePreviousMatch": "Previous match",
+  "tlPaneNextMatch": "Next match",
+  "tlTailsMoreActions": "More actions",
+  "tlTailsForkHere": "Fork here",
+  "tlTailsFailed": " · {errorsLength} failed",
+  "@tlTailsFailed": {
+    "placeholders": {
+      "errorsLength": {
+        "type": "String"
+      }
+    }
+  },
+  "tlTailsRunning": "Running {step}/{count} · {active}{failSuffix}",
+  "@tlTailsRunning": {
+    "placeholders": {
+      "step": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      },
+      "active": {
+        "type": "String"
+      },
+      "failSuffix": {
+        "type": "String"
+      }
+    }
+  },
+  "tlTailsExecutedStepsFailed": "Executed {count} steps · {errorsLength} failed{breakdownSuffix}",
+  "@tlTailsExecutedStepsFailed": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "errorsLength": {
+        "type": "String"
+      },
+      "breakdownSuffix": {
+        "type": "String"
+      }
+    }
+  },
+  "tlTailsExecutedSteps": "Executed {count} steps{breakdownSuffix}{suffix}",
+  "@tlTailsExecutedSteps": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "breakdownSuffix": {
+        "type": "String"
+      },
+      "suffix": {
+        "type": "String"
+      }
+    }
+  },
+  "topToolbarHideAuditTrail": "Hide audit trail",
+  "topToolbarShowAuditTrail": "Show audit trail",
+  "trustBarCopyResponse": "Copy response",
+  "trustBarCopyTurnSummary": "Copy turn summary",
+  "trustBarTurnSummaryCopied": "Turn summary copied",
+  "trustBarOpenTurnDiff": "Open turn diff",
+  "trustBarRollbackToBeforeThisTurn": "Rollback to before this turn",
+  "trustBarTok": "{totalTokens} tok",
+  "@trustBarTok": {
+    "placeholders": {
+      "totalTokens": {
+        "type": "String"
+      }
+    }
+  },
+  "trustBarCache": "Cache {round}%",
+  "@trustBarCache": {
+    "placeholders": {
+      "round": {
+        "type": "String"
+      }
+    }
+  },
+  "trustBarCacheNA": "Cache n/a",
+  "trustBarRollbackWorkspace": "Rollback workspace?",
+  "trustBarThisStagesARevertOf": "This stages a revert of workspace files to snapshot {snapshotId}. You can review and commit or cancel the revert before it finalizes.",
+  "@trustBarThisStagesARevertOf": {
+    "placeholders": {
+      "snapshotId": {
+        "type": "String"
+      }
+    }
+  },
+  "trustBarStageRollback": "Stage rollback",
+  "trustBarThisStagesARevertTo": "This stages a revert to event #{seq}. You can review and commit or cancel before it finalizes.",
+  "@trustBarThisStagesARevertTo": {
+    "placeholders": {
+      "seq": {
+        "type": "String"
+      }
+    }
+  },
+  "trustBarTurn": "Turn {turnIndex}",
+  "@trustBarTurn": {
+    "placeholders": {
+      "turnIndex": {
+        "type": "String"
+      }
+    }
+  },
+  "trustBarInputOutput": "Input {arg1} · Output {arg2}",
+  "@trustBarInputOutput": {
+    "placeholders": {
+      "arg1": {
+        "type": "String"
+      },
+      "arg2": {
+        "type": "String"
+      }
+    }
+  },
+  "trustBarCache2": "Cache {arg1}%",
+  "@trustBarCache2": {
+    "placeholders": {
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "trustBarCacheNotReportedByProvider": "Cache not reported by provider",
+  "trustBarDurationS": "Duration {arg1}s",
+  "@trustBarDurationS": {
+    "placeholders": {
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "trustBarSnapshot": "Snapshot {snapshotId}",
+  "@trustBarSnapshot": {
+    "placeholders": {
+      "snapshotId": {
+        "type": "String"
+      }
+    }
+  },
+  "wbBannersReal": "Real",
+  "wbBannersExecutionModeRealAppliesChanges": "Execution mode: real applies changes, dry-run simulates effects, replay reuses recorded outcomes.",
+  "wbBannersReconnecting": "Reconnecting",
+  "worktreeBranchBadgeDirty": "{worktreeBranch} · {changedCount} dirty",
+  "@worktreeBranchBadgeDirty": {
+    "placeholders": {
+      "worktreeBranch": {
+        "type": "String"
+      },
+      "changedCount": {
+        "type": "String"
+      }
+    }
+  },
+  "worktreeBranchBadgeWorktreeBranchUncommittedChan": "Worktree branch: {worktreeBranch} (uncommitted changes)",
+  "@worktreeBranchBadgeWorktreeBranchUncommittedChan": {
+    "placeholders": {
+      "worktreeBranch": {
+        "type": "String"
+      }
+    }
+  },
+  "worktreeBranchBadgeWorktreeBranch": "Worktree branch: {worktreeBranch}",
+  "@worktreeBranchBadgeWorktreeBranch": {
+    "placeholders": {
+      "worktreeBranch": {
+        "type": "String"
+      }
+    }
+  },
+  "hooksLastFailure": "Last failure: {eventName} · {error}",
+  "@hooksLastFailure": {
+    "placeholders": {
+      "eventName": {
+        "type": "String"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsKernelOk": "ok",
+  "settingsKernelMissing": "missing",
+  "settingsHealthSummary": "host {version} · kernel {kernelState} · {sessionsCount} sessions · {blobCount} blobs{capSuffix}",
+  "@settingsHealthSummary": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "kernelState": {
+        "type": "String"
+      },
+      "sessionsCount": {
+        "type": "String"
+      },
+      "blobCount": {
+        "type": "String"
+      },
+      "capSuffix": {
+        "type": "String"
+      }
+    }
+  },
+  "cmddlgHideAuditTrail": "Hide audit trail",
+  "cmddlgShowAuditTrail": "Show audit trail",
+  "cmpCacheNotReported": "n/a",
+  "cmpMetricsTooltip": "Turns: {turnsCount} · Steps: {stepsCount} · {tpsText}\nIn: {inputTokens} · Out: {outputTokens} · Cache: {cacheReadTokens} ({cacheText})\nContext: {contextTokens} / {contextLimit} ({usagePct}%) · Cost: ${costText}",
+  "@cmpMetricsTooltip": {
+    "placeholders": {
+      "turnsCount": {
+        "type": "String"
+      },
+      "stepsCount": {
+        "type": "String"
+      },
+      "tpsText": {
+        "type": "String"
+      },
+      "inputTokens": {
+        "type": "String"
+      },
+      "outputTokens": {
+        "type": "String"
+      },
+      "cacheReadTokens": {
+        "type": "String"
+      },
+      "cacheText": {
+        "type": "String"
+      },
+      "contextTokens": {
+        "type": "String"
+      },
+      "contextLimit": {
+        "type": "String"
+      },
+      "usagePct": {
+        "type": "String"
+      },
+      "costText": {
+        "type": "String"
+      }
+    }
+  },
+  "cmpctrlRemoteAuthority": "Remote · {authority}",
+  "@cmpctrlRemoteAuthority": {
+    "placeholders": {
+      "authority": {
+        "type": "String"
+      }
+    }
+  },
+  "reviewTabMergeIntoBranch": "Merge into {branch}",
+  "@reviewTabMergeIntoBranch": {
+    "placeholders": {
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "reviewTabBaseBranchFallback": "base",
+  "reviewTabCommentsCount": "{count, plural, =1{1 review comment} other{{count} review comments}}",
+  "@reviewTabCommentsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inspTerminalRunsCount": "{count, plural, =1{1 run} other{{count} runs}}",
+  "@inspTerminalRunsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tlCardItemStepsCount": "{count, plural, =1{1 step} other{{count} steps}}",
+  "@tlCardItemStepsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tlCardItemToolCallsCount": "{count, plural, =1{1 tool} other{{count} tools}}",
+  "@tlCardItemToolCallsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tlCardItemFirstRequestUncached": "first request {input} · uncached {uncached}",
+  "@tlCardItemFirstRequestUncached": {
+    "placeholders": {
+      "input": {
+        "type": "String"
+      },
+      "uncached": {
+        "type": "String"
+      }
+    }
+  },
+  "tlCardItemFirstRequestUncachedHit": "first request {input} · uncached {uncached} · {hit}% hit",
+  "@tlCardItemFirstRequestUncachedHit": {
+    "placeholders": {
+      "input": {
+        "type": "String"
+      },
+      "uncached": {
+        "type": "String"
+      },
+      "hit": {
+        "type": "String"
+      }
+    }
+  }
 }

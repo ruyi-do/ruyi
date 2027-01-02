@@ -8,7 +8,6 @@ import 'package:xterm_plus/xterm_plus.dart';
 
 import '../../../../app/di/injection.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../domain/entities/workbench_entities.dart';
@@ -60,14 +59,14 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
               children: [
                 _SubTabButton(
                   icon: RuyiIcons.shell,
-                  label: tr(context, en: 'Shell', zh: '终端'),
+                  label: context.l10n.inspTerminalTabShell,
                   selected: _mode == 0,
                   onTap: () => setState(() => _mode = 0),
                 ),
                 const SizedBox(width: 2),
                 _SubTabButton(
                   icon: RuyiIcons.cpu,
-                  label: tr(context, en: 'Jobs', zh: '任务'),
+                  label: context.l10n.jobsTab,
                   badgeCount: jobsCount,
                   badgeActive: runningJobsCount > 0,
                   selected: _mode == 1,
@@ -76,7 +75,7 @@ class _InspectorTerminalTabState extends State<InspectorTerminalTab> {
                 const SizedBox(width: 2),
                 _SubTabButton(
                   icon: RuyiIcons.sparkles,
-                  label: tr(context, en: 'Agents', zh: '子代理'),
+                  label: context.l10n.inspTerminalTabAgents,
                   selected: _mode == 2,
                   onTap: () => setState(() => _mode = 2),
                 ),
@@ -143,12 +142,8 @@ class _SessionSubagentsPaneState extends State<_SessionSubagentsPane> {
     if (sessionId == null || sessionId.isEmpty) {
       return InspectorEmptyState(
         icon: RuyiIcons.sparkles,
-        title: tr(context, en: 'No active session', zh: '暂无活跃会话'),
-        description: tr(
-          context,
-          en: 'Select a session to view subagent runs.',
-          zh: '选择会话后可查看子代理运行记录。',
-        ),
+        title: context.l10n.inspTerminalTabNoActiveSession,
+        description: context.l10n.inspTerminalTabSelectASessionToView,
       );
     }
     if (_loadedSessionId != sessionId && !_loading) {
@@ -162,12 +157,12 @@ class _SessionSubagentsPaneState extends State<_SessionSubagentsPane> {
     if (_error != null && _runs.isEmpty) {
       return InspectorEmptyState(
         icon: RuyiIcons.warning,
-        title: tr(context, en: 'Failed to load subagents', zh: '加载子代理失败'),
+        title: context.l10n.inspTerminalTabFailedToLoadSubagents,
         description: _error!,
         actions: [
           OutlinedButton(
             onPressed: () => _load(sessionId),
-            child: Text(tr(context, en: 'Retry', zh: '重试')),
+            child: Text(context.l10n.retry),
           ),
         ],
       );
@@ -175,16 +170,12 @@ class _SessionSubagentsPaneState extends State<_SessionSubagentsPane> {
     if (_runs.isEmpty) {
       return InspectorEmptyState(
         icon: RuyiIcons.sparkles,
-        title: tr(context, en: 'No subagent runs yet', zh: '暂无子代理运行记录'),
-        description: tr(
-          context,
-          en: 'Parallel and delegated subagent runs for this session will appear here.',
-          zh: '本会话触发的并行或委派子代理运行状态会显示在这里。',
-        ),
+        title: context.l10n.inspTerminalTabNoSubagentRunsYet,
+        description: context.l10n.inspTerminalTabParallelAndDelegatedSubagentRuns,
         actions: [
           OutlinedButton(
             onPressed: () => _load(sessionId),
-            child: Text(tr(context, en: 'Refresh', zh: '刷新')),
+            child: Text(context.l10n.refreshAction),
           ),
         ],
       );
@@ -202,16 +193,12 @@ class _SessionSubagentsPaneState extends State<_SessionSubagentsPane> {
             children: [
               Expanded(
                 child: Text(
-                  tr(
-                    context,
-                    en: '${_runs.length} ${_runs.length == 1 ? 'run' : 'runs'}',
-                    zh: '共 ${_runs.length} 次运行',
-                  ),
+                  context.l10n.inspTerminalRunsCount(_runs.length),
                   style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
                 ),
               ),
               IconButton(
-                tooltip: tr(context, en: 'Refresh', zh: '刷新'),
+                tooltip: context.l10n.refreshAction,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                 padding: EdgeInsets.zero,
@@ -595,7 +582,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
     if (_error == null) {
       RuyiToast.show(
         context,
-        tr(context, en: 'Started new shell session', zh: '已启动新的终端会话'),
+        context.l10n.inspTerminalTabStartedNewShellSession,
         kind: RuyiToastKind.success,
       );
     }
@@ -621,12 +608,8 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
     if (sessionId == null) {
       return InspectorEmptyState(
         icon: RuyiIcons.shell,
-        title: tr(context, en: 'No active session', zh: '暂无活动会话'),
-        description: tr(
-          context,
-          en: 'Select a session to open an interactive shell.',
-          zh: '请先选择会话以打开交互式终端。',
-        ),
+        title: context.l10n.inspTerminalTabNoActiveSession2,
+        description: context.l10n.inspTerminalTabSelectASessionToOpen,
       );
     }
 
@@ -680,8 +663,8 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                           _activeTerm != null
                               ? '${_activeTerm!.shell.split('/').last} · ${_activeTerm!.cwd.split('/').last}'
                               : (_connecting
-                                  ? tr(context, en: 'Connecting shell…', zh: '正在连接终端…')
-                                  : tr(context, en: 'Shell', zh: '终端')),
+                                  ? context.l10n.inspTerminalTabConnectingShell
+                                  : context.l10n.inspTerminalTabShell),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: RuyiTextStyles.mono.copyWith(
@@ -698,7 +681,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                             borderRadius: RuyiRadius.radiusXs,
                           ),
                           child: Text(
-                            tr(context, en: 'exited', zh: '已退出'),
+                            context.l10n.inspTerminalTabExited,
                             style: RuyiTextStyles.caption.copyWith(
                               color: palette.textMuted,
                             ),
@@ -710,7 +693,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                 ),
               ),
               IconButton(
-                tooltip: tr(context, en: 'Clear terminal', zh: '清空终端'),
+                tooltip: context.l10n.inspTerminalTabClearTerminal,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
@@ -725,7 +708,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                 },
               ),
               IconButton(
-                tooltip: tr(context, en: 'New / restart shell', zh: '新建 / 重启终端'),
+                tooltip: context.l10n.inspTerminalTabNewRestartShell,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
                 padding: EdgeInsets.zero,
@@ -777,7 +760,7 @@ class _InteractiveShellPaneState extends State<_InteractiveShellPane> {
                     ),
                     onPressed: () => _connect(sessionId, cwd: cwd, forceNew: true),
                     child: Text(
-                      tr(context, en: 'Retry', zh: '重试'),
+                      context.l10n.retry,
                       style: RuyiTextStyles.caption.copyWith(
                         fontWeight: FontWeight.w600,
                         color: palette.error,

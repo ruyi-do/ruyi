@@ -113,8 +113,8 @@ class _ConnectionStatusButtonState extends State<_ConnectionStatusButton> {
     final hasError = sseError != null || hostState.errorMessage != null;
     final isRemote = hostState.endpoint?.managed == false;
     final endpointLabel = isRemote
-        ? tr(context, en: 'Remote', zh: '远程')
-        : tr(context, en: 'Local', zh: '本地');
+        ? context.l10n.remoteLabel
+        : context.l10n.localLabel;
     final isConnecting = hostState.isConnecting && !hostState.isConnected;
 
     late final String label;
@@ -124,18 +124,14 @@ class _ConnectionStatusButtonState extends State<_ConnectionStatusButton> {
     VoidCallback? onTap;
 
     if (isConnecting) {
-      label = tr(context, en: 'Starting host…', zh: '正在启动宿主…');
+      label = context.l10n.cmpctrlStartingHost;
       color = palette.warning;
       textColor = palette.textSecondary;
-      tooltip = tr(
-        context,
-        en: 'Starting local host',
-        zh: '正在启动本地宿主',
-      );
+      tooltip = context.l10n.cmpctrlStartingLocalHost;
     } else if (hasError) {
       label = isTimeout
-          ? tr(context, en: '$endpointLabel · Response timeout', zh: '$endpointLabel · 响应超时')
-          : tr(context, en: '$endpointLabel · Connection issue', zh: '$endpointLabel · 连接异常');
+          ? context.l10n.cmpctrlResponseTimeout((endpointLabel).toString())
+          : context.l10n.cmpctrlConnectionIssue((endpointLabel).toString());
       color = isTimeout ? palette.warning : palette.error;
       textColor = isTimeout ? palette.warning : palette.error;
       tooltip = label;
@@ -143,23 +139,21 @@ class _ConnectionStatusButtonState extends State<_ConnectionStatusButton> {
     } else if (hostState.isConnected) {
       if (isRemote) {
         final authority = _authority(hostState.endpoint?.baseUrl);
-        label = tr(
-          context,
-          en: 'Remote · ${authority.isEmpty ? 'host' : authority}',
-          zh: '远程 · ${authority.isEmpty ? 'host' : authority}',
+        label = context.l10n.cmpctrlRemoteAuthority(
+          authority.isEmpty ? 'host' : authority,
         );
       } else {
-        label = tr(context, en: 'Local · Connected', zh: '本地 · 已连接');
+        label = context.l10n.cmpctrlLocalConnected;
       }
       color = palette.success;
       textColor = palette.textSecondary;
-      tooltip = tr(context, en: 'Host connection', zh: '宿主连接');
+      tooltip = context.l10n.cmpctrlHostConnection;
       onTap = widget.onOpenHost;
     } else {
-      label = tr(context, en: 'Host offline', zh: '宿主离线');
+      label = context.l10n.cmpctrlHostOffline;
       color = palette.error;
       textColor = palette.error;
-      tooltip = tr(context, en: 'Host connection', zh: '宿主连接');
+      tooltip = context.l10n.cmpctrlHostConnection;
       onTap = widget.onOpenHost;
     }
 

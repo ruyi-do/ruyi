@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 import '../../domain/entities/workbench_entities.dart';
@@ -34,6 +33,7 @@ class NewSessionRequest {
 
 class NewSessionDialog extends StatefulWidget {
   const NewSessionDialog({
+    super.key,
     required this.initialWorkspace,
     required this.initialPrompt,
     required this.initialMode,
@@ -129,7 +129,7 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
     if (ws.isEmpty) {
       RuyiToast.show(
         context,
-        tr(context, en: 'Workspace path is required', zh: '请填写工作区路径'),
+        context.l10n.newSessionDlgWorkspacePathIsRequired,
         kind: RuyiToastKind.warning,
       );
       return;
@@ -174,7 +174,7 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
           children: [
             RuyiDialogHeader(
               palette: palette,
-              title: tr(context, en: 'New session', zh: '新建会话'),
+              title: context.l10n.newRealSession,
               onClose: () => Navigator.of(context).pop(),
             ),
             Divider(height: 1, color: palette.borderHairline),
@@ -192,7 +192,7 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                       style: RuyiTextStyles.label.copyWith(color: palette.textPrimary),
                       decoration: InputDecoration(
                         isDense: true,
-                        labelText: tr(context, en: 'Workspace', zh: '工作区'),
+                        labelText: context.l10n.newSessionDlgWorkspace,
                         hintText: '/path/to/project',
                         suffixIcon: IconButton(
                           tooltip: l10n.openWorkspace,
@@ -244,12 +244,8 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                         RuyiSettingsRow(
                           palette: palette,
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          title: tr(context, en: 'Worktree isolation', zh: 'Worktree 隔离'),
-                          subtitle: tr(
-                            context,
-                            en: 'Separate git branch & directory',
-                            zh: '独立 Git 分支与目录',
-                          ),
+                          title: context.l10n.newSessionDlgWorktreeIsolation,
+                          subtitle: context.l10n.newSessionDlgSeparateGitBranchDirectory,
                           onTap: () => setState(() => _worktree = !_worktree),
                           trailing: Switch(
                             value: _worktree,
@@ -259,13 +255,13 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                         RuyiSettingsRow(
                           palette: palette,
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          title: tr(context, en: 'Preset', zh: '预设'),
+                          title: context.l10n.newSessionDlgPreset,
                           trailing: RuyiCompactSegments<String>(
                             palette: palette,
                             value: _preset,
                             items: [
-                              ('build', null, tr(context, en: 'Build', zh: '构建')),
-                              ('plan', null, tr(context, en: 'Plan', zh: '规划')),
+                              ('build', null, context.l10n.cmpBuild),
+                              ('plan', null, context.l10n.cmpPlan),
                             ],
                             onChanged: (v) => setState(() => _preset = v),
                           ),
@@ -273,24 +269,16 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                         RuyiSettingsRow(
                           palette: palette,
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          title: tr(context, en: 'Approval', zh: '审批策略'),
+                          title: context.l10n.cmpApproval,
                           subtitle: _approval == 'never'
-                              ? tr(
-                                  context,
-                                  en: 'Approval-required actions are rejected without prompting.',
-                                  zh: '需审批的操作会直接拒绝，不弹窗。',
-                                )
-                              : tr(
-                                  context,
-                                  en: 'Sensitive actions ask for confirmation.',
-                                  zh: '敏感操作前会弹窗请求确认。',
-                                ),
+                              ? context.l10n.newSessionDlgApprovalRequiredActionsAreRejected
+                              : context.l10n.newSessionDlgSensitiveActionsAskForConfirmation,
                           trailing: RuyiCompactSegments<String>(
                             palette: palette,
                             value: _approval,
                             items: [
-                              ('ask', null, tr(context, en: 'Ask', zh: '询问')),
-                              ('never', null, tr(context, en: 'Deny', zh: '不询问')),
+                              ('ask', null, context.l10n.policyAsk),
+                              ('never', null, context.l10n.newSessionDlgDeny),
                             ],
                             onChanged: (v) => setState(() => _approval = v),
                           ),
@@ -314,7 +302,7 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              tr(context, en: 'More options', zh: '更多选项'),
+                              context.l10n.newSessionDlgMoreOptions,
                               style: RuyiTextStyles.caption.copyWith(
                                 fontWeight: FontWeight.w500,
                                 color: palette.textSecondary,
@@ -346,10 +334,10 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                           RuyiSettingsRow(
                             palette: palette,
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            title: tr(context, en: 'Execution mode', zh: '执行模式'),
+                            title: context.l10n.newSessionDlgExecutionMode,
                             subtitle: switch (_mode) {
-                              'dry-run' => tr(context, en: 'Simulate without modifying files', zh: '仅预演，不改动工作区'),
-                              'replay' => tr(context, en: 'Replay recorded fixtures', zh: '回放已记录结果'),
+                              'dry-run' => context.l10n.newSessionDlgSimulateWithoutModifyingFiles,
+                              'replay' => context.l10n.newSessionDlgReplayRecordedFixtures,
                               _ => null,
                             },
                             trailing: RuyiCompactSegments<String>(
@@ -367,7 +355,7 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                             RuyiSettingsRow(
                               palette: palette,
                               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                              title: tr(context, en: 'Model', zh: '模型'),
+                              title: context.l10n.newSessionDlgModel,
                               trailing: SizedBox(
                                 width: 220,
                                 child: DropdownButtonHideUnderline(
@@ -398,7 +386,7 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                           RuyiSettingsRow(
                             palette: palette,
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            title: tr(context, en: 'Reasoning', zh: '推理强度'),
+                            title: context.l10n.newSessionDlgReasoning,
                             trailing: DropdownButtonHideUnderline(
                               child: DropdownButton<String>(
                                 key: ValueKey('thinking-$_thinking'),
@@ -433,12 +421,8 @@ class _NewSessionDialogState extends State<NewSessionDialog> {
                         style: RuyiTextStyles.body.copyWith(color: palette.textPrimary),
                         decoration: InputDecoration(
                           isDense: true,
-                          labelText: tr(context, en: 'Initial prompt (optional)', zh: '初始提示词（可选）'),
-                          hintText: tr(
-                            context,
-                            en: 'Describe the task, or start with /skill-name…',
-                            zh: '描述任务，或以 /技能名 开头…',
-                          ),
+                          labelText: context.l10n.newSessionDlgInitialPromptOptional,
+                          hintText: context.l10n.newSessionDlgDescribeTheTaskOrStart,
                         ),
                       ),
                     ],

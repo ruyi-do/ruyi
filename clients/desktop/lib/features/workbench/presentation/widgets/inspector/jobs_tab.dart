@@ -72,11 +72,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                     InspectorEmptyState(
                       icon: RuyiIcons.cpu,
                       title: l10n.noBackgroundJobs,
-                      description: tr(
-                        context,
-                        en: 'Background jobs and their output appear here.',
-                        zh: '后台任务会在这里显示输出与状态。',
-                      ),
+                      description: context.l10n.jobsTabBackgroundJobsAndTheirOutput,
                     ),
                   for (final job in state.session.jobs)
                     Builder(
@@ -86,9 +82,9 @@ class _JobsInspectorState extends State<_JobsInspector> {
                             ? palette.warning
                             : (job.status == 'exited' ? palette.success : palette.textMuted);
                         final statusLabel = switch (job.status) {
-                          'running' => tr(context, en: 'running', zh: '运行中'),
-                          'exited' => tr(context, en: 'exited', zh: '已结束'),
-                          'killed' => tr(context, en: 'killed', zh: '已终止'),
+                          'running' => context.l10n.jobsTabRunning,
+                          'exited' => context.l10n.jobsTabExited,
+                          'killed' => context.l10n.jobsTabKilled,
                           _ => job.status,
                         };
                         return AnimatedContainer(
@@ -372,7 +368,7 @@ class _JobsInspectorState extends State<_JobsInspector> {
                           onTap: () => _sendRaw(activeId, '\x1b'),
                         ),
                         _TermKey(
-                          label: tr(context, en: '↵ newline', zh: '↵ 换行'),
+                          label: context.l10n.jobsTabNewline,
                           selected: _appendNewline,
                           onTap: () => setState(() => _appendNewline = !_appendNewline),
                         ),

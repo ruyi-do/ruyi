@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../workbench/domain/entities/workbench_entities.dart';
 
 /// Dialog for creating, editing, testing, and deleting a custom provider
@@ -123,22 +122,14 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
   String? _validate(BuildContext context) {
     final id = _idCtrl.text.trim().toLowerCase();
     if (!_validIdRe.hasMatch(id)) {
-      return tr(
-        context,
-        en: 'Provider ID must start with a lowercase letter/digit (a-z, 0-9, -, _).',
-        zh: '供应商 ID 需以小写字母或数字开头，仅限 a-z、0-9、-、_。',
-      );
+      return context.l10n.customProviderDlgProviderIdMustStartWith;
     }
     final baseUrl = _baseUrlCtrl.text.trim();
     final uri = Uri.tryParse(baseUrl);
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
         uri.host.isEmpty) {
-      return tr(
-        context,
-        en: 'Base URL must be a valid http:// or https:// URL.',
-        zh: 'Base URL 必须是有效的 http:// 或 https:// 地址。',
-      );
+      return context.l10n.customProviderDlgBaseUrlMustBeA;
     }
     return null;
   }
@@ -148,11 +139,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
     if (client == null) {
       setState(() {
         _testOk = false;
-        _statusMessage = tr(
-          context,
-          en: 'Host daemon is not connected.',
-          zh: '主机服务未连接。',
-        );
+        _statusMessage = context.l10n.customProviderDlgHostDaemonIsNotConnected;
       });
       return;
     }
@@ -203,11 +190,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
     if (client == null) {
       setState(() {
         _testOk = false;
-        _statusMessage = tr(
-          context,
-          en: 'Host daemon is not connected.',
-          zh: '主机服务未连接。',
-        );
+        _statusMessage = context.l10n.customProviderDlgHostDaemonIsNotConnected;
       });
       return;
     }
@@ -291,8 +274,8 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                   Expanded(
                     child: Text(
                       _isEditing
-                          ? tr(context, en: 'Edit Provider', zh: '编辑供应商')
-                          : tr(context, en: 'Add Custom Provider', zh: '添加自定义供应商'),
+                          ? context.l10n.customProviderDlgEditProvider
+                          : context.l10n.customProviderDlgAddCustomProvider,
                       style: RuyiTextStyles.section.copyWith(
                         
                         fontWeight: FontWeight.w600,
@@ -320,7 +303,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                       enabled: !_isEditing,
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'Provider ID', zh: '供应商 ID'),
+                        labelText: context.l10n.customProviderDlgProviderId,
                         hintText: 'openrouter',
                         isDense: true,
                       ),
@@ -332,7 +315,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                       controller: _nameCtrl,
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'Display Name', zh: '显示名称'),
+                        labelText: context.l10n.customProviderDlgDisplayName,
                         hintText: 'OpenRouter',
                         isDense: true,
                       ),
@@ -345,7 +328,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                 controller: _baseUrlCtrl,
                 textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
-                  labelText: tr(context, en: 'Base URL', zh: 'Base URL'),
+                  labelText: context.l10n.customProviderDlgBaseUrl,
                   hintText: 'https://openrouter.ai/api/v1',
                   isDense: true,
                 ),
@@ -357,7 +340,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                     child: DropdownButtonFormField<String>(
                       initialValue: _protocol,
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'Protocol', zh: '协议'),
+                        labelText: context.l10n.customProviderDlgProtocol,
                         isDense: true,
                       ),
                       items: const [
@@ -388,18 +371,18 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                     child: DropdownButtonFormField<String>(
                       initialValue: _thinkingFormat,
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'Thinking Format', zh: '思考格式'),
+                        labelText: context.l10n.customProviderDlgThinkingFormat,
                         isDense: true,
                       ),
                       items: [
                         DropdownMenuItem(
                           value: 'none',
-                          child: Text(tr(context, en: 'None', zh: '无')),
+                          child: Text(context.l10n.customProviderDlgNone),
                         ),
                         DropdownMenuItem(
                           value: 'deepseek-object',
                           child: Text(
-                            tr(context, en: 'DeepSeek object', zh: 'DeepSeek 对象'),
+                            context.l10n.customProviderDlgDeepseekObject,
                           ),
                         ),
                         const DropdownMenuItem(
@@ -423,13 +406,9 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                 controller: _apiKeyCtrl,
                 obscureText: true,
                 decoration: InputDecoration(
-                  labelText: tr(context, en: 'API Key', zh: 'API Key'),
+                  labelText: context.l10n.customProviderDlgApiKey,
                   hintText: _isEditing
-                      ? tr(
-                          context,
-                          en: 'Leave blank to keep existing key',
-                          zh: '留空保留现有密钥',
-                        )
+                      ? context.l10n.customProviderDlgLeaveBlankToKeepExisting
                       : 'sk-...',
                   isDense: true,
                 ),
@@ -443,11 +422,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                         setState(() => _authOptional = v ?? false),
                   ),
                   Text(
-                    tr(
-                      context,
-                      en: 'Auth optional (local endpoint)',
-                      zh: '无需鉴权（本地端点）',
-                    ),
+                    context.l10n.customProviderDlgAuthOptionalLocalEndpoint,
                     style: RuyiTextStyles.label.copyWith( color: palette.textSecondary),
                   ),
                 ],
@@ -457,11 +432,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                 controller: _modelsCtrl,
                 maxLines: 2,
                 decoration: InputDecoration(
-                  labelText: tr(
-                    context,
-                    en: 'Models (id or id:name, comma or newline separated)',
-                    zh: '模型列表（id 或 id:名称，逗号或换行分隔）',
-                  ),
+                  labelText: context.l10n.customProviderDlgModelsIdOrIdName,
                   hintText: 'gpt-4.1:GPT-4.1, claude-sonnet-4:Claude Sonnet 4',
                   isDense: true,
                 ),
@@ -501,7 +472,7 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                         color: palette.error,
                       ),
                       label: Text(
-                        tr(context, en: 'Delete', zh: '删除'),
+                        context.l10n.deleteAction,
                         style: RuyiTextStyles.label.copyWith(color: palette.error, ),
                       ),
                     ),
@@ -510,8 +481,8 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                     onPressed: (_testing || _saving) ? null : _onTest,
                     child: Text(
                       _testing
-                          ? tr(context, en: 'Testing...', zh: '测试中...')
-                          : tr(context, en: 'Test', zh: '测试连接'),
+                          ? context.l10n.customProviderDlgTesting
+                          : context.l10n.customProviderDlgTest,
                       style: RuyiTextStyles.label,
                     ),
                   ),
@@ -520,8 +491,8 @@ class _CustomProviderDialogState extends State<CustomProviderDialog> {
                     onPressed: _saving ? null : _onSave,
                     child: Text(
                       _saving
-                          ? tr(context, en: 'Saving...', zh: '保存中...')
-                          : tr(context, en: 'Save', zh: '保存'),
+                          ? context.l10n.customProviderDlgSaving
+                          : context.l10n.save,
                       style: RuyiTextStyles.label,
                     ),
                   ),

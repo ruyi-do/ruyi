@@ -6,7 +6,6 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
 
@@ -272,7 +271,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
       final raw = res['hooks'];
       final entries = raw is List
           ? raw
-                .whereType<Map>()
+                .whereType<Map<Object?, Object?>>()
                 .map(
                   (e) => HookConfigEntry.fromJson(
                     e.map((k, v) => MapEntry(k.toString(), v)),
@@ -292,7 +291,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
         final rawExt = extRes['extensions'];
         if (rawExt is List) {
           extensionHooks = rawExt
-              .whereType<Map>()
+              .whereType<Map<Object?, Object?>>()
               .map(
                 (e) => ExtensionHookEntry.fromJson(
                   e.map((k, v) => MapEntry(k.toString(), v)),
@@ -336,7 +335,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
       setState(() => _hooks = next);
       RuyiToast.show(
         context,
-        tr(context, en: 'Hook saved', zh: 'Hook 已保存'),
+        context.l10n.hooksHookSaved,
         kind: RuyiToastKind.success,
       );
       return true;
@@ -372,7 +371,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
       });
       RuyiToast.show(
         context,
-        tr(context, en: 'Extension Hook updated', zh: '扩展 Hook 已更新'),
+        context.l10n.hooksExtensionHookUpdated,
         kind: RuyiToastKind.success,
       );
     } catch (e) {
@@ -402,12 +401,8 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
   Future<void> _deleteHook(int index) async {
     final ok = await showRuyiConfirmDialog(
       context,
-      title: tr(context, en: 'Delete Hook?', zh: '删除 Hook？'),
-      message: tr(
-        context,
-        en: 'This removes the Hook from ~/.ruyi/hooks.json immediately.',
-        zh: '将立即从 ~/.ruyi/hooks.json 移除该 Hook。',
-      ),
+      title: context.l10n.hooksDeleteHook,
+      message: context.l10n.hooksThisRemovesTheHookFrom,
       confirmLabel: context.l10n.deleteAction,
       danger: true,
     );
@@ -420,11 +415,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
     BuildContext context,
     RuyiPalette palette,
   ) {
-    final text = tr(
-      context,
-      en: 'Runtime statistics will appear here after the first Hook run (current host process only).',
-      zh: '首次触发 Hook 后，这里会显示运行统计（仅统计当前宿主进程）。',
-    );
+    final text = context.l10n.hooksRuntimeStatisticsWillAppearHere;
     return Tooltip(
       message: text,
       child: Container(
@@ -474,11 +465,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(
-                    context,
-                    en: 'Host API is not connected',
-                    zh: '宿主 API 未连接',
-                  ),
+                  context.l10n.pluginsViewHostApiIsNotConnected,
                   style: RuyiTextStyles.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: palette.textPrimary,
@@ -486,11 +473,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  tr(
-                    context,
-                    en: 'Connect to the host to manage lifecycle hooks stored in ~/.ruyi/hooks.json.',
-                    zh: '连接宿主后即可管理 ~/.ruyi/hooks.json 中的生命周期 Hook。',
-                  ),
+                  context.l10n.hooksConnectToTheHostTo,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -523,11 +506,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(
-                    context,
-                    en: 'Could not load hooks.json',
-                    zh: '无法读取 hooks.json',
-                  ),
+                  context.l10n.hooksCouldNotLoadHooksJson,
                   style: RuyiTextStyles.body.copyWith(
                     fontWeight: FontWeight.w600,
                     color: palette.error,
@@ -549,7 +528,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                     color: palette.textPrimary,
                   ),
                   label: Text(
-                    tr(context, en: 'Retry', zh: '重试'),
+                    context.l10n.retry,
                     style: RuyiTextStyles.label,
                   ),
                 ),
@@ -590,11 +569,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      tr(
-                        context,
-                        en: 'No hooks configured',
-                        zh: '尚未配置任何 Hook',
-                      ),
+                      context.l10n.hooksNoHooksConfigured,
                       textAlign: TextAlign.center,
                       style: RuyiTextStyles.bodySmall.copyWith(
                         fontWeight: FontWeight.w600,
@@ -603,11 +578,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      tr(
-                        context,
-                        en: 'Create a Hook to intercept prompts, enrich tool results, or stop a turn early.',
-                        zh: '创建 Hook，用于拦截提示词、补充工具调用结果或阻止回合提前结束。',
-                      ),
+                      context.l10n.hooksCreateAHookToIntercept,
                       textAlign: TextAlign.center,
                       style: RuyiTextStyles.caption.copyWith(
                         color: palette.textSecondary,
@@ -634,7 +605,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                             ),
                           ),
                           onPressed: _saving ? null : () => _editHook(),
-                          child: Text(tr(context, en: 'New Hook', zh: '新建 Hook')),
+                          child: Text(context.l10n.hooksNewHook),
                         ),
                         OutlinedButton(
                           key: const ValueKey('hooks_empty_browse_extensions'),
@@ -652,7 +623,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                           ),
                           onPressed: widget.onOpenExtensions,
                           child: Text(
-                            tr(context, en: 'Browse extensions', zh: '浏览扩展'),
+                            context.l10n.hooksBrowseExtensions,
                           ),
                         ),
                       ],
@@ -674,18 +645,14 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
           children: [
             Expanded(
               child: Text(
-                tr(
-                  context,
-                  en: 'Shell commands run before or after tool calls. Higher priority runs first; empty tool selection applies to all tools.',
-                  zh: '在工具调用前后执行 Shell 命令；优先级数值越大越先执行，未选择工具表示对全部工具生效。',
-                ),
+                context.l10n.hooksShellCommandsRunBeforeOr,
                 style: RuyiTextStyles.caption.copyWith(
                   color: palette.textSecondary,
                 ),
               ),
             ),
             IconButton(
-              tooltip: tr(context, en: 'Reload', zh: '刷新'),
+              tooltip: context.l10n.extReload,
               onPressed: _saving ? null : _load,
               icon: HugeIcon(
                 icon: RuyiIcons.refresh,
@@ -702,7 +669,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
                 color: Theme.of(context).colorScheme.onPrimary,
               ),
               label: Text(
-                tr(context, en: 'New Hook', zh: '新建 Hook'),
+                context.l10n.hooksNewHook,
                 style: RuyiTextStyles.label,
               ),
             ),
@@ -733,7 +700,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
         ],
         const SizedBox(height: 20),
         Text(
-          tr(context, en: 'Extension Hooks', zh: '扩展 Hook'),
+          context.l10n.hooksExtensionHooks,
           style: RuyiTextStyles.body.copyWith(
             fontWeight: FontWeight.w600,
             color: palette.textPrimary,
@@ -741,11 +708,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
         ),
         const SizedBox(height: 4),
         Text(
-          tr(
-            context,
-            en: 'Hook-kind manifests from ~/.ruyi/extensions (toggle here) and workspace .ruyi/extensions (read-only). Edit manifest contents in Extensions.',
-            zh: '来自 ~/.ruyi/extensions（可在此启停）与工作区 .ruyi/extensions（只读）的 Hook 类型扩展清单。',
-          ),
+          context.l10n.hooksHookKindManifestsFromRuyi,
           style: RuyiTextStyles.caption.copyWith(color: palette.textSecondary),
         ),
         const SizedBox(height: 2),
@@ -760,7 +723,7 @@ class _HooksSettingsPaneState extends State<HooksSettingsPane> {
             ),
             onPressed: widget.onOpenExtensions,
             child: Text(
-              tr(context, en: 'Browse extensions', zh: '浏览扩展'),
+              context.l10n.hooksBrowseExtensions,
               style: RuyiTextStyles.caption.copyWith(
                 color: palette.accent,
                 fontWeight: FontWeight.w500,
@@ -799,16 +762,8 @@ class _HookRuntimeBanner extends StatelessWidget {
     final totals = runtime.totals;
     final hasIssues = totals.issues > 0;
     final summary = totals.total == 0
-        ? tr(
-            context,
-            en: 'Runtime statistics will appear here after the first Hook run (current host process only).',
-            zh: '首次触发 Hook 后，这里会显示运行统计（仅统计当前宿主进程）。',
-          )
-        : tr(
-            context,
-            en: '${totals.total} runs · ${totals.ok} ok · ${totals.nonZero} non-zero · ${totals.errors} errors',
-            zh: '${totals.total} 次执行 · 成功 ${totals.ok} · 非零退出 ${totals.nonZero} · 错误 ${totals.errors}',
-          );
+        ? context.l10n.hooksRuntimeStatisticsWillAppearHere
+        : context.l10n.hooksRunsOkNonZeroErrors((totals.total).toString(), (totals.ok).toString(), (totals.nonZero).toString(), (totals.errors).toString());
     final events = runtime.byEvent.entries
         .where((entry) => entry.value.total > 0)
         .toList(growable: false)
@@ -839,7 +794,7 @@ class _HookRuntimeBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  tr(context, en: 'Runtime statistics', zh: '运行统计'),
+                  context.l10n.hooksRuntimeStatistics,
                   style: RuyiTextStyles.caption.copyWith(
                     fontWeight: FontWeight.w600,
                     color: palette.textPrimary,
@@ -870,10 +825,9 @@ class _HookRuntimeBanner extends StatelessWidget {
                 if (totals.lastError.isNotEmpty) ...[
                   const SizedBox(height: 5),
                   Text(
-                    tr(
-                      context,
-                      en: 'Last failure: ${totals.lastFailedEvent.isEmpty ? 'Hook' : totals.lastFailedEvent} · ${totals.lastError}',
-                      zh: '最近失败：${totals.lastFailedEvent.isEmpty ? 'Hook' : totals.lastFailedEvent} · ${totals.lastError}',
+                    context.l10n.hooksLastFailure(
+                      totals.lastFailedEvent.isEmpty ? 'Hook' : totals.lastFailedEvent,
+                      totals.lastError,
                     ),
                     key: const ValueKey('hook-runtime-last-error'),
                     maxLines: 2,
@@ -885,11 +839,7 @@ class _HookRuntimeBanner extends StatelessWidget {
                 ],
                 const SizedBox(height: 4),
                 Text(
-                  tr(
-                    context,
-                    en: 'In-memory counters since host start; reset on restart.',
-                    zh: '仅统计当前宿主进程，重启后清零。',
-                  ),
+                  context.l10n.hooksInMemoryCountersSinceHost,
                   style: RuyiTextStyles.micro.copyWith(
                     color: palette.textMuted,
                   ),
@@ -924,11 +874,7 @@ class _RuntimeEventPill extends StatelessWidget {
             : palette.textSecondary;
     final label = issues == 0
         ? '$event ×${counters.total}'
-        : tr(
-            context,
-            en: '$event ×${counters.total} · $issues issues',
-            zh: '$event ×${counters.total} · $issues 个异常',
-          );
+        : context.l10n.hooksIssues((event).toString(), (counters.total).toString(), (issues).toString());
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
@@ -1002,7 +948,7 @@ class _HookRow extends StatelessWidget {
                       if (entry.tools.isEmpty)
                         _MetaPill(
                           palette: palette,
-                          label: tr(context, en: 'All tools', zh: '全部工具'),
+                          label: context.l10n.hooksAllTools,
                         )
                       else
                         for (final tool in entry.tools)
@@ -1023,7 +969,7 @@ class _HookRow extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           IconButton(
-            tooltip: tr(context, en: 'Edit Hook', zh: '编辑 Hook'),
+            tooltip: context.l10n.hooksEditHook,
             onPressed: busy ? null : onEdit,
             icon: HugeIcon(
               icon: RuyiIcons.edit,
@@ -1032,7 +978,7 @@ class _HookRow extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: tr(context, en: 'Delete Hook', zh: '删除 Hook'),
+            tooltip: context.l10n.hooksDeleteHook2,
             onPressed: busy ? null : onDelete,
             icon: HugeIcon(
               icon: RuyiIcons.delete,
@@ -1107,7 +1053,7 @@ class _ExtensionHookRow extends StatelessWidget {
                       const SizedBox(width: 6),
                       _MetaPill(
                         palette: palette,
-                        label: tr(context, en: 'Read-only', zh: '只读'),
+                        label: context.l10n.hooksReadOnly,
                       ),
                     ],
                     const SizedBox(width: 4),
@@ -1121,7 +1067,7 @@ class _ExtensionHookRow extends StatelessWidget {
                   ],
                 ),
                 Text(
-                  '${entry.id} · ${entry.enabled ? tr(context, en: 'Enabled', zh: '已启用') : tr(context, en: 'Disabled', zh: '已停用')}',
+                  '${entry.id} · ${entry.enabled ? context.l10n.hooksEnabled : context.l10n.hooksDisabled}',
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -1135,7 +1081,7 @@ class _ExtensionHookRow extends StatelessWidget {
                       if (entry.tools.isEmpty)
                         _MetaPill(
                           palette: palette,
-                          label: tr(context, en: 'All tools', zh: '全部工具'),
+                          label: context.l10n.hooksAllTools,
                         )
                       else
                         for (final tool in entry.tools)
@@ -1221,8 +1167,8 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
     return AlertDialog(
       title: Text(
         widget.existing == null
-            ? tr(context, en: 'New Hook', zh: '新建 Hook')
-            : tr(context, en: 'Edit Hook', zh: '编辑 Hook'),
+            ? context.l10n.hooksNewHook
+            : context.l10n.hooksEditHook,
       ),
       content: SizedBox(
         width: 520,
@@ -1239,68 +1185,44 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
                       initialValue: _event,
                       isExpanded: true,
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'Event', zh: '事件'),
+                        labelText: context.l10n.extEvent,
                         isDense: true,
                       ),
                       items: [
                         DropdownMenuItem(
                           value: 'preTool',
                           child: Text(
-                            tr(
-                              context,
-                              en: 'preTool · before tool',
-                              zh: 'preTool · 调用前',
-                            ),
+                            context.l10n.extPretoolBeforeTool,
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'postTool',
                           child: Text(
-                            tr(
-                              context,
-                              en: 'postTool · after tool',
-                              zh: 'postTool · 调用后',
-                            ),
+                            context.l10n.extPosttoolAfterTool,
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'userPromptSubmit',
                           child: Text(
-                            tr(
-                              context,
-                              en: 'userPromptSubmit · before prompt',
-                              zh: 'userPromptSubmit · 提交提示词前',
-                            ),
+                            context.l10n.extUserpromptsubmitBeforePrompt,
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'stop',
                           child: Text(
-                            tr(
-                              context,
-                              en: 'stop · after turn',
-                              zh: 'stop · 回合结束后',
-                            ),
+                            context.l10n.extStopAfterTurn,
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'preLLM',
                           child: Text(
-                            tr(
-                              context,
-                              en: 'preLLM · before model call',
-                              zh: 'preLLM · 模型调用前',
-                            ),
+                            context.l10n.extPrellmBeforeModelCall,
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'postLLM',
                           child: Text(
-                            tr(
-                              context,
-                              en: 'postLLM · after model call',
-                              zh: 'postLLM · 模型调用后',
-                            ),
+                            context.l10n.extPostllmAfterModelCall,
                           ),
                         ),
                       ],
@@ -1321,7 +1243,7 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
                         FilteringTextInputFormatter.allow(RegExp(r'-?\d*')),
                       ],
                       decoration: InputDecoration(
-                        labelText: tr(context, en: 'Priority', zh: '优先级'),
+                        labelText: context.l10n.hooksPriority,
                         isDense: true,
                       ),
                     ),
@@ -1332,12 +1254,8 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
                 const SizedBox(height: 12),
                 Text(
                   _tools.isEmpty
-                      ? tr(
-                          context,
-                          en: 'Tools · all tools (none selected)',
-                          zh: '工具 · 全部工具（未选择）',
-                        )
-                      : tr(context, en: 'Tools', zh: '工具'),
+                      ? context.l10n.hooksToolsAllToolsNoneSelected
+                      : context.l10n.metricTools,
                   style: RuyiTextStyles.caption.copyWith(
                     color: palette.textSecondary,
                   ),
@@ -1372,7 +1290,7 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
                 maxLines: 6,
                 style: RuyiTextStyles.mono.copyWith(color: palette.textPrimary),
                 decoration: InputDecoration(
-                  labelText: tr(context, en: 'Command', zh: '命令'),
+                  labelText: context.l10n.extCommand,
                   hintText: 'gofmt -l . 2>/dev/null || true',
                   errorText: _commandError,
                   alignLabelWithHint: true,
@@ -1397,11 +1315,7 @@ class _HookEditorDialogState extends State<_HookEditorDialog> {
             final command = _commandCtrl.text.trim();
             if (command.isEmpty) {
               setState(() {
-                _commandError = tr(
-                  context,
-                  en: 'Command must not be empty',
-                  zh: '命令不能为空',
-                );
+                _commandError = context.l10n.hooksCommandMustNotBeEmpty;
               });
               return;
             }

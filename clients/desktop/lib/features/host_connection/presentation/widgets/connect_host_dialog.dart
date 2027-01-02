@@ -4,7 +4,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../bloc/host_bloc.dart';
 import '../bloc/host_event.dart';
@@ -46,11 +45,7 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
         (uri.scheme == 'http' || uri.scheme == 'https') &&
         uri.host.isNotEmpty;
     if (!valid) {
-      setState(() => _urlError = tr(
-            context,
-            en: 'Enter a valid http:// or https:// URL',
-            zh: '请输入有效的 http:// 或 https:// 地址',
-          ));
+      setState(() => _urlError = context.l10n.connectHostDlgEnterAValidHttpOr);
       return;
     }
     final tok = _tokCtrl.text.trim();
@@ -77,11 +72,7 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              tr(
-                context,
-                en: 'Attach to an already running remote or local ruyi-host daemon.',
-                zh: '连接到已启动的本地或远程 ruyi-host 守护进程。',
-              ),
+              context.l10n.connectHostDlgAttachToAnAlreadyRunning,
               style: RuyiTextStyles.label.copyWith(
                 
                 color: context.palette.textMuted,
@@ -111,8 +102,8 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                 isDense: true,
                 suffixIcon: IconButton(
                   tooltip: _obscureToken
-                      ? tr(context, en: 'Show token', zh: '显示令牌')
-                      : tr(context, en: 'Hide token', zh: '隐藏令牌'),
+                      ? context.l10n.connectHostDlgShowToken
+                      : context.l10n.connectHostDlgHideToken,
                   icon: HugeIcon(
                     icon: _obscureToken
                         ? RuyiIcons.visible
@@ -161,7 +152,7 @@ class _ConnectHostDialogState extends State<ConnectHostDialog> {
                               ),
                             ),
                             Tooltip(
-                              message: tr(context, en: 'Copy logs', zh: '复制日志'),
+                              message: context.l10n.connectHostDlgCopyLogs,
                               child: InkWell(
                                 borderRadius: RuyiRadius.radiusXs,
                                 hoverColor: palette.bgHover,

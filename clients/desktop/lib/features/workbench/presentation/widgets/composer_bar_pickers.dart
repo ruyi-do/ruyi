@@ -133,11 +133,7 @@ class _ModelPickerButtonState extends State<_ModelPickerButton> {
                           ? Padding(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
                               child: Text(
-                                tr(
-                                  context,
-                                  en: 'No configured models. Add a provider key in Settings.',
-                                  zh: '暂无已配置密钥的模型，请先在设置中配置模型密钥。',
-                                ),
+                                context.l10n.cmpPickersNoConfiguredModelsAddA,
                                 textAlign: TextAlign.center,
                                 style: RuyiTextStyles.label.copyWith(
                                   
@@ -429,7 +425,7 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
     final usageRatio = (widget.contextTokens / limit).clamp(0.0, 1.0);
     final usagePct = (usageRatio * 100).round();
     return Tooltip(
-      message: tr(context, en: 'Context details', zh: '上下文详情'),
+      message: context.l10n.cmpPickersContextDetails,
       child: _FocusRing(
         borderRadius: BorderRadius.circular(RuyiRadius.sm),
         child: Material(
@@ -462,11 +458,7 @@ class _ContextWindowButtonState extends State<_ContextWindowButton> {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    tr(
-                      context,
-                      en: 'Context $usagePct%',
-                      zh: '上下文 $usagePct%',
-                    ),
+                    context.l10n.cmpPickersContext((usagePct).toString()),
                     style: RuyiTextStyles.caption.copyWith(
                       color: palette.textSecondary,
                       fontFeatures: const [FontFeature.tabularFigures()],

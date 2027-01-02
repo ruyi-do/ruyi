@@ -9,7 +9,7 @@ List<T> _decodeList<T>(
 ) {
   final raw = value as List<dynamic>? ?? const [];
   return raw
-      .whereType<Map>()
+      .whereType<Map<Object?, Object?>>()
       .map((item) => decode(Map<String, dynamic>.from(item)))
       .toList(growable: false);
 }
@@ -541,7 +541,7 @@ class WorkbenchRepositoryImpl
     final raw = data['events'];
     final events = raw is List
         ? raw
-            .whereType<Map>()
+            .whereType<Map<Object?, Object?>>()
             .map(
               (e) => WorkbenchDtos.eventFromJson(
                 Map<String, dynamic>.from(e),
@@ -592,7 +592,7 @@ class WorkbenchRepositoryImpl
         );
     final raw = data['files'] as List<dynamic>? ?? const [];
     return raw
-        .whereType<Map>()
+        .whereType<Map<Object?, Object?>>()
         .map((e) => WorkspaceFileEntity(
               path: (e['path'] as String?) ?? '',
               name: (e['name'] as String?) ?? '',
@@ -636,7 +636,7 @@ class WorkbenchRepositoryImpl
     final hits = raw is! List
         ? const <SessionSearchHitEntity>[]
         : raw
-            .whereType<Map>()
+            .whereType<Map<Object?, Object?>>()
             .map((e) {
               final seq = e['seq'];
               return SessionSearchHitEntity(
@@ -761,7 +761,7 @@ class WorkbenchRepositoryImpl
         .requestJson('GET', '/workspace/git/status$qs');
     final rawFiles = data['files'] as List<dynamic>? ?? const [];
     final files = rawFiles
-        .whereType<Map>()
+        .whereType<Map<Object?, Object?>>()
         .map((e) => GitStatusFileEntity(
               path: (e['path'] as String?) ?? '',
               status: (e['status'] as String?) ?? '',
@@ -862,7 +862,7 @@ class WorkbenchRepositoryImpl
     return (
       runtimeAttached: data['runtimeAttached'] == true,
       servers: raw
-          .whereType<Map>()
+          .whereType<Map<Object?, Object?>>()
           .map((e) => McpServerStatusEntity(
                 name: (e['name'] as String?) ?? '',
                 transport: (e['transport'] as String?) ?? 'stdio',

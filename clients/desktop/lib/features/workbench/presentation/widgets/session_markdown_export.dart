@@ -1,10 +1,10 @@
+import '../../../../core/theme/ruyi_theme.dart';
 import 'dart:io';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/platform/macos_bridge.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../utils/session_markdown_report.dart';
 import '../bloc/workbench_bloc.dart';
@@ -16,7 +16,7 @@ Future<void> exportActiveSessionMarkdown(BuildContext context) async {
   if (sid == null) {
     RuyiToast.show(
       context,
-      tr(context, en: 'Select a session first', zh: '请先选择会话'),
+      context.l10n.sessionMarkdownExportSelectASessionFirst,
       kind: RuyiToastKind.warning,
     );
     return;
@@ -29,7 +29,7 @@ Future<void> exportActiveSessionMarkdown(BuildContext context) async {
     if (!context.mounted) return;
     RuyiToast.show(
       context,
-      tr(context, en: 'Session report exported to Markdown', zh: '已导出会话 Markdown 报告'),
+      context.l10n.sessionMarkdownExportSessionReportExportedToMark,
       kind: RuyiToastKind.success,
     );
   } catch (e) {

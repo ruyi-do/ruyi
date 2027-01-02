@@ -503,16 +503,8 @@ class _SessionRowState extends State<_SessionRow> {
                               ),
                               child: Text(
                                 switch (session.mode) {
-                                  'dry-run' => tr(
-                                      context,
-                                      en: 'Dry-run',
-                                      zh: '预演',
-                                    ),
-                                  'replay' => tr(
-                                      context,
-                                      en: 'Replay',
-                                      zh: '回放',
-                                    ),
+                                  'dry-run' => context.l10n.modeDryRun,
+                                  'replay' => context.l10n.modeReplay,
                                   _ => session.mode.toUpperCase(),
                                 },
                                 style: RuyiTextStyles.micro.copyWith(
@@ -582,8 +574,8 @@ class _SessionRowState extends State<_SessionRow> {
                                     value: 'pin',
                                     child: Text(
                                       widget.pinned
-                                          ? tr(context, en: 'Unpin', zh: '取消置顶')
-                                          : tr(context, en: 'Pin', zh: '置顶'),
+                                          ? context.l10n.sbsUnpin
+                                          : context.l10n.sbsPin,
                                     ),
                                   ),
                                   PopupMenuItem(

@@ -15,10 +15,10 @@ class _GoalBanner extends StatelessWidget {
         ? '${goal.rounds}/${goal.maxRounds}'
         : '${goal.rounds}';
     final label = !active
-        ? tr(context, en: 'Goal completed', zh: '目标已完成')
+        ? context.l10n.tlListChromeGoalCompleted
         : paused
-            ? tr(context, en: 'Goal paused', zh: '目标已暂停')
-            : tr(context, en: 'Goal in progress', zh: '目标进行中');
+            ? context.l10n.tlListChromeGoalPaused
+            : context.l10n.tlListChromeGoalInProgress;
     final accent = !active
         ? palette.success
         : paused
@@ -85,11 +85,7 @@ class _GoalBanner extends StatelessWidget {
                             border: Border.all(color: palette.borderHairline),
                           ),
                           child: Text(
-                            tr(
-                              context,
-                              en: 'rounds $rounds',
-                              zh: '续跑 $rounds 轮',
-                            ),
+                            context.l10n.tlListChromeRounds((rounds).toString()),
                             style: RuyiTextStyles.micro.copyWith(
                               color: palette.textMuted,
                               fontFeatures: const [
@@ -126,8 +122,8 @@ class _GoalBanner extends StatelessWidget {
                     key: const ValueKey('goal_resume_btn'),
                     icon: RuyiIcons.play,
                     label: pendingAction == 'resume'
-                        ? tr(context, en: 'Resuming…', zh: '正在恢复…')
-                        : tr(context, en: 'Resume goal', zh: '恢复目标'),
+                        ? context.l10n.tlListChromeResuming
+                        : context.l10n.tlListChromeResumeGoal,
                     busy: busy,
                     color: palette.textSecondary,
                     onPressed: () => context
@@ -140,8 +136,8 @@ class _GoalBanner extends StatelessWidget {
                     key: const ValueKey('goal_pause_btn'),
                     icon: RuyiIcons.pause,
                     label: pendingAction == 'pause'
-                        ? tr(context, en: 'Pausing…', zh: '正在暂停…')
-                        : tr(context, en: 'Pause goal', zh: '暂停目标'),
+                        ? context.l10n.tlListChromePausing
+                        : context.l10n.tlListChromePauseGoal,
                     busy: busy,
                     color: palette.textSecondary,
                     onPressed: () => context
@@ -154,8 +150,8 @@ class _GoalBanner extends StatelessWidget {
                   key: const ValueKey('goal_stop_btn'),
                   icon: RuyiIcons.stop,
                   label: pendingAction == 'clear'
-                      ? tr(context, en: 'Stopping…', zh: '正在停止…')
-                      : tr(context, en: 'Stop goal', zh: '停止目标'),
+                      ? context.l10n.tlListChromeStopping
+                      : context.l10n.tlListChromeStopGoal,
                   busy: busy,
                   color: palette.textSecondary,
                   onPressed: () => context
@@ -232,8 +228,8 @@ class _LoadEarlierEventsButton extends StatelessWidget {
                 ),
           label: Text(
             loading
-                ? tr(context, en: 'Loading earlier events…', zh: '正在加载更早消息…')
-                : tr(context, en: 'Load earlier events', zh: '加载更早消息'),
+                ? context.l10n.tlListChromeLoadingEarlierEvents
+                : context.l10n.tlListChromeLoadEarlierEvents,
             style: RuyiTextStyles.caption.copyWith(
               color: palette.textSecondary,
               fontWeight: FontWeight.w500,

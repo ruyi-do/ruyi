@@ -37,8 +37,17 @@ func TestExtensionRuntimeAndSubagentPreviewTruthfulness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", uiPath, err)
 	}
-	if !strings.Contains(string(ui), subagentNotice) {
-		t.Fatalf("%s must show subagent preview notice %q", uiPath, subagentNotice)
+	const noticeKey = "pluginsViewExtensionsHookSkillRuntimeEnabled"
+	if !strings.Contains(string(ui), subagentNotice) && !strings.Contains(string(ui), noticeKey) {
+		t.Fatalf("%s must show subagent preview notice %q (or l10n key %q)", uiPath, subagentNotice, noticeKey)
+	}
+	zhArbPath := filepath.Join(root, "clients", "desktop", "lib", "l10n", "app_zh.arb")
+	zhArb, err := os.ReadFile(zhArbPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", zhArbPath, err)
+	}
+	if !strings.Contains(string(zhArb), subagentNotice) {
+		t.Fatalf("%s must define subagent preview notice %q", zhArbPath, subagentNotice)
 	}
 
 	// Audit docs quote the acceptance wording ("无任何暗示扩展已执行的表述"), so only

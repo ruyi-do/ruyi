@@ -150,3 +150,27 @@ jobs:
           mkdir -p .probe-out
           (cd kernel && "$BLOOD_BIN" build . -o ../.probe-out/ruyi_kernel)
           (cd host-go && go test -v -race -count=1 ./ehabi -run 'TestRunRealBloodKernelEhabiSelftest|TestRealBloodKernelServeTurnWithGoHost')
+
+  desktop:
+    name: Flutter Desktop analyze & tests (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Analyze and test Flutter desktop
+        working-directory: clients/desktop
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test -r compact

@@ -55,7 +55,7 @@ class _WaitingIndicator extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            tr(context, en: 'Thinking…', zh: '思考中…'),
+            context.l10n.thinking,
             style: RuyiTextStyles.label.copyWith( color: palette.textSecondary),
           ),
         ],
@@ -152,7 +152,7 @@ void _copyWithToast(BuildContext context, String text) {
   Clipboard.setData(ClipboardData(text: text));
   RuyiToast.show(
     context,
-    tr(context, en: 'Copied to clipboard', zh: '已复制到剪贴板'),
+    context.l10n.copied,
     kind: RuyiToastKind.success,
     duration: const Duration(milliseconds: 1400),
   );
@@ -270,7 +270,7 @@ class _CopyMiniActionState extends State<_CopyMiniAction> {
     final palette = context.palette;
     return _MiniAction(
       icon: _copied ? RuyiIcons.check : RuyiIcons.copy,
-      label: _copied ? tr(context, en: 'Copied', zh: '已复制') : widget.label,
+      label: _copied ? context.l10n.interactionDockCardsCopied : widget.label,
       color: _copied ? palette.success : null,
       onTap: _onTap,
     );
@@ -293,7 +293,7 @@ class _OverflowMiniMenu extends StatelessWidget {
     }
     final palette = context.palette;
     return PopupMenuButton<String>(
-      tooltip: tr(context, en: 'More actions', zh: '更多操作'),
+      tooltip: context.l10n.tlTailsMoreActions,
       padding: EdgeInsets.zero,
       position: PopupMenuPosition.under,
       shape: RoundedRectangleBorder(
@@ -322,7 +322,7 @@ class _OverflowMiniMenu extends StatelessWidget {
                 HugeIcon(icon: RuyiIcons.undo, size: 14, color: palette.textSecondary),
                 const SizedBox(width: 8),
                 Text(
-                  tr(context, en: 'Retry', zh: '重试'),
+                  context.l10n.retry,
                   style: RuyiTextStyles.label.copyWith( color: palette.textPrimary),
                 ),
               ],
@@ -338,7 +338,7 @@ class _OverflowMiniMenu extends StatelessWidget {
                 HugeIcon(icon: RuyiIcons.gitBranch, size: 14, color: palette.textSecondary),
                 const SizedBox(width: 8),
                 Text(
-                  tr(context, en: 'Fork here', zh: '从此分叉'),
+                  context.l10n.tlTailsForkHere,
                   style: RuyiTextStyles.label.copyWith( color: palette.textPrimary),
                 ),
               ],
@@ -562,30 +562,14 @@ class _ToolGroupCardState extends State<_ToolGroupCard> {
     if (hasRunning) {
       final step = doneCount + 1;
       final failSuffix = hasError
-          ? tr(
-              context,
-              en: ' · ${errors.length} failed',
-              zh: ' · ${errors.length} 次失败',
-            )
+          ? context.l10n.tlTailsFailed((errors.length).toString())
           : '';
-      headerText = tr(
-        context,
-        en: 'Running $step/$count · ${_label(active)}$failSuffix',
-        zh: '正在执行 $step/$count · ${_label(active)}$failSuffix',
-      );
+      headerText = context.l10n.tlTailsRunning((step).toString(), (count).toString(), (_label(active)).toString(), (failSuffix).toString());
     } else if (hasError) {
-      headerText = tr(
-        context,
-        en: 'Executed $count steps · ${errors.length} failed$breakdownSuffix',
-        zh: '执行工具 $count 次 · ${errors.length} 次失败$breakdownSuffix',
-      );
+      headerText = context.l10n.tlTailsExecutedStepsFailed((count).toString(), (errors.length).toString(), (breakdownSuffix).toString());
     } else {
       final suffix = totalMs > 0 ? ' · ${(totalMs / 1000).toStringAsFixed(1)}s' : '';
-      headerText = tr(
-        context,
-        en: 'Executed $count steps$breakdownSuffix$suffix',
-        zh: '执行工具 $count 次$breakdownSuffix$suffix',
-      );
+      headerText = context.l10n.tlTailsExecutedSteps((count).toString(), (breakdownSuffix).toString(), (suffix).toString());
     }
     final statusColor = hasRunning
         ? palette.accent

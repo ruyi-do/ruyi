@@ -8,7 +8,6 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../bloc/workbench_bloc.dart';
 import 'inspector_empty_state.dart';
@@ -137,11 +136,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
     if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
       if (trimmed.contains('://')) {
         setState(() {
-          _loadError = tr(
-            context,
-            en: 'Only http:// and https:// URLs are supported in Preview.',
-            zh: '预览面板仅支持 http:// 与 https:// 地址。',
-          );
+          _loadError = context.l10n.inspPreviewTabOnlyHttpAndHttpsUrls;
         });
         return;
       }
@@ -198,17 +193,17 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
           child: Row(
             children: [
               _NavIconButton(
-                tooltip: tr(context, en: 'Back', zh: '后退'),
+                tooltip: context.l10n.inspPreviewTabBack,
                 icon: RuyiIcons.chevronLeft,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.goBack(),
               ),
               _NavIconButton(
-                tooltip: tr(context, en: 'Forward', zh: '前进'),
+                tooltip: context.l10n.inspPreviewTabForward,
                 icon: RuyiIcons.chevronRight,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.goForward(),
               ),
               _NavIconButton(
-                tooltip: tr(context, en: 'Reload', zh: '刷新'),
+                tooltip: context.l10n.extReload,
                 icon: RuyiIcons.refresh,
                 loading: _loading,
                 onPressed: _webViewCtrl == null ? null : () => _webViewCtrl!.reload(),
@@ -223,7 +218,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                     onSubmitted: _navigate,
                     style: RuyiTextStyles.mono.copyWith(color: palette.textPrimary),
                     decoration: InputDecoration(
-                      hintText: tr(context, en: 'http://localhost:3000', zh: 'http://localhost:3000'),
+                      hintText: context.l10n.inspPreviewTabHttpLocalhost3000,
                       hintStyle: RuyiTextStyles.mono.copyWith(color: palette.textMuted),
                       isDense: true,
                       filled: true,
@@ -271,13 +266,13 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
               ),
               const SizedBox(width: RuyiSpace.xs),
               _NavIconButton(
-                tooltip: _urlCopied ? context.l10n.copied : tr(context, en: 'Copy URL', zh: '复制地址'),
+                tooltip: _urlCopied ? context.l10n.copied : context.l10n.inspPreviewTabCopyUrl,
                 icon: _urlCopied ? RuyiIcons.check : RuyiIcons.copy,
                 iconColor: _urlCopied ? palette.success : null,
                 onPressed: (!hasUrl && _urlCtrl.text.trim().isEmpty) ? null : _copyUrl,
               ),
               _NavIconButton(
-                tooltip: tr(context, en: 'Open in external browser', zh: '在外部浏览器打开'),
+                tooltip: context.l10n.inspPreviewTabOpenInExternalBrowser,
                 icon: RuyiIcons.externalLink,
                 onPressed: !hasUrl ? null : () => MacosBridge.openUrl(_currentUrl!),
               ),
@@ -332,7 +327,7 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
                     ),
                   ),
                   IconButton(
-                    tooltip: tr(context, en: 'Dismiss', zh: '关闭'),
+                    tooltip: context.l10n.inspPreviewTabDismiss,
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                     padding: EdgeInsets.zero,
@@ -352,30 +347,14 @@ class _InspectorPreviewTabState extends State<InspectorPreviewTab> {
           child: !_platformSupported
               ? InspectorEmptyState(
                   icon: RuyiIcons.browser,
-                  title: tr(
-                    context,
-                    en: 'Preview unavailable',
-                    zh: '预览不可用',
-                  ),
-                  description: tr(
-                    context,
-                    en: 'Embedded WebView is available in the macOS desktop app.',
-                    zh: '内嵌 WebView 预览在 macOS 桌面端可用。',
-                  ),
+                  title: context.l10n.inspPreviewTabPreviewUnavailable,
+                  description: context.l10n.inspPreviewTabEmbeddedWebviewIsAvailableIn,
                 )
               : !hasUrl
                   ? InspectorEmptyState(
                       icon: RuyiIcons.browser,
-                      title: tr(
-                        context,
-                        en: 'Preview a live app or URL',
-                        zh: '实时预览本地服务或网页',
-                      ),
-                      description: tr(
-                        context,
-                        en: 'Enter a URL above or start a dev server in the Terminal tab.',
-                        zh: '在上方输入地址，或在「终端」中启动开发服务。',
-                      ),
+                      title: context.l10n.inspPreviewTabPreviewALiveAppOr,
+                      description: context.l10n.inspPreviewTabEnterAUrlAboveOr,
                       actions: [
                         for (final preset in const [
                           'http://localhost:3000',

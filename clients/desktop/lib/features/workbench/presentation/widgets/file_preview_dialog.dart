@@ -10,7 +10,6 @@ import 'package:path/path.dart' as p;
 
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/code_highlighter.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../../core/widgets/ruyi_dialog_controls.dart';
@@ -103,13 +102,13 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
   void _load() {
     if (widget.fullPath.isEmpty) {
       _loading = false;
-      _error = tr(context, en: 'No file path available', zh: '没有可用的文件路径');
+      _error = context.l10n.filePreviewDlgNoFilePathAvailable;
       return;
     }
     final file = File(widget.fullPath);
     if (!file.existsSync()) {
       _loading = false;
-      _error = tr(context, en: 'File not found on disk', zh: '磁盘上不存在该文件');
+      _error = context.l10n.filePreviewDlgFileNotFoundOnDisk;
       return;
     }
     if (_isImage || _isPdfOrHtml) {
@@ -126,7 +125,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
         _table = _parseTable(slice);
       } else {
         _text = truncated
-            ? '$slice\n\n… ${tr(context, en: 'truncated for preview', zh: '预览已截断')}'
+            ? '$slice\n\n… ${context.l10n.filePreviewDlgTruncatedForPreview}'
             : slice;
       }
     } catch (e) {
@@ -150,7 +149,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
     Navigator.of(context).pop();
     RuyiToast.show(
       context,
-      tr(context, en: 'Reference added to composer', zh: '已把引用添加到输入框'),
+      context.l10n.filePreviewDlgReferenceAddedToComposer,
       kind: RuyiToastKind.success,
     );
   }
@@ -202,8 +201,8 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                       palette: palette,
                       value: _showRawMarkdown,
                       items: [
-                        (false, null, tr(context, en: 'Preview', zh: '预览')),
-                        (true, null, tr(context, en: 'Source', zh: '源码')),
+                        (false, null, context.l10n.pluginsViewPreview),
+                        (true, null, context.l10n.pluginsViewSource),
                       ],
                       onChanged: (v) => setState(() => _showRawMarkdown = v),
                     ),
@@ -211,7 +210,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                   ],
                   TextButton(
                     onPressed: _addToChat,
-                    child: Text(tr(context, en: 'Add to chat', zh: '添加到对话')),
+                    child: Text(context.l10n.filePreviewDlgAddToChat),
                   ),
                   IconButton(
                     tooltip: _copied ? l10n.copied : l10n.copy,
@@ -294,7 +293,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                   File(widget.fullPath),
                                   fit: BoxFit.contain,
                                   errorBuilder: (_, _, _) => Text(
-                                    tr(context, en: 'Unable to decode image', zh: '无法解码图片'),
+                                    context.l10n.filePreviewDlgUnableToDecodeImage,
                                     style: TextStyle(color: palette.textMuted),
                                   ),
                                 ),
@@ -323,11 +322,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                       ),
                                       const SizedBox(height: 12),
                                       Text(
-                                        tr(
-                                          context,
-                                          en: 'PDF/HTML previews open in your default app.',
-                                          zh: 'PDF/HTML 将在系统默认应用中打开预览。',
-                                        ),
+                                        context.l10n.filePreviewDlgPdfHtmlPreviewsOpenIn,
                                         style: RuyiTextStyles.bodySmall.copyWith( color: palette.textSecondary),
                                       ),
                                       const SizedBox(height: 10),
@@ -347,7 +342,7 @@ class _FilePreviewDialogState extends State<_FilePreviewDialog> {
                                   ? _table!.isEmpty
                                       ? Center(
                                           child: Text(
-                                            tr(context, en: 'Empty table', zh: '空表格'),
+                                            context.l10n.filePreviewDlgEmptyTable,
                                             style: RuyiTextStyles.bodySmall.copyWith( color: palette.textMuted),
                                           ),
                                         )

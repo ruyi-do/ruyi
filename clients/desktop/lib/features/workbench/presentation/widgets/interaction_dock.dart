@@ -6,7 +6,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../domain/entities/workbench_entities.dart';
 import '../bloc/workbench_bloc.dart';
 import '../bloc/workbench_event.dart';
@@ -91,11 +90,7 @@ class InteractionDock extends StatelessWidget {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  tr(
-                                    context,
-                                    en: 'Action requires your approval',
-                                    zh: '操作需要你的确认',
-                                  ),
+                                  context.l10n.interactionDockActionRequiresYourApproval,
                                   overflow: TextOverflow.ellipsis,
                                   style: RuyiTextStyles.caption.copyWith(
                                     
@@ -112,15 +107,15 @@ class InteractionDock extends StatelessWidget {
                                 children: [
                                   _ShortcutHint(
                                     keys: '⌥A',
-                                    label: tr(context, en: 'allow', zh: '允许'),
+                                    label: context.l10n.interactionDockAllow,
                                   ),
                                   _ShortcutHint(
                                     keys: '⌥⇧A',
-                                    label: tr(context, en: 'always', zh: '总是'),
+                                    label: context.l10n.interactionDockAlways,
                                   ),
                                   _ShortcutHint(
                                     keys: '⌥D',
-                                    label: tr(context, en: 'deny', zh: '拒绝'),
+                                    label: context.l10n.interactionDockDeny,
                                   ),
                                 ],
                               ),

@@ -2,7 +2,6 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../domain/entities/workbench_entities.dart';
 
 /// Compact branch + dirty badge for a session-scoped git worktree.
@@ -17,24 +16,12 @@ class WorktreeBranchBadge extends StatelessWidget {
     final palette = context.palette;
     final color = worktree.dirty ? palette.warning : palette.textMuted;
     final label = worktree.dirty
-        ? tr(
-            context,
-            en: '${worktree.branch} · ${worktree.changedCount} dirty',
-            zh: '${worktree.branch} · ${worktree.changedCount} 处未提交',
-          )
+        ? context.l10n.worktreeBranchBadgeDirty((worktree.branch).toString(), (worktree.changedCount).toString())
         : worktree.branch;
     return Tooltip(
       message: worktree.dirty
-          ? tr(
-              context,
-              en: 'Worktree branch: ${worktree.branch} (uncommitted changes)',
-              zh: '工作树分支：${worktree.branch}（有未提交改动）',
-            )
-          : tr(
-              context,
-              en: 'Worktree branch: ${worktree.branch}',
-              zh: '工作树分支：${worktree.branch}',
-            ),
+          ? context.l10n.worktreeBranchBadgeWorktreeBranchUncommittedChan((worktree.branch).toString())
+          : context.l10n.worktreeBranchBadgeWorktreeBranch((worktree.branch).toString()),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

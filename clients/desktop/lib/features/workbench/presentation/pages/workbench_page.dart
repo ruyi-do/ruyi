@@ -9,7 +9,6 @@ import '../../../../app/di/injection.dart';
 import '../../../../core/network/ruyi_api_client_manager.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../../core/utils/ui_feedback.dart';
 import '../../../auth/data/datasources/auth_local_datasource.dart';
 import '../../../auth/presentation/cubit/auth_cubit.dart';
@@ -268,11 +267,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     if (autoCollapsed) {
       RuyiToast.show(
         context,
-        tr(
-          context,
-          en: 'Window is too narrow to show the sidebar',
-          zh: '窗口过窄，暂无法展开左侧边栏',
-        ),
+        context.l10n.wbPageWindowIsTooNarrowTo,
         kind: RuyiToastKind.info,
       );
       return;
@@ -344,7 +339,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     if (!wb.state.connected) {
       RuyiToast.show(
         context,
-        tr(context, en: 'Host is not connected', zh: '宿主未连接'),
+        context.l10n.wbPageHostIsNotConnected,
         kind: RuyiToastKind.error,
       );
       return;
@@ -749,7 +744,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
           ),
           if (windowProvidedMenus.isNotEmpty)
             PlatformMenu(
-              label: tr(context, en: 'Window', zh: '窗口'),
+              label: context.l10n.wbPageWindow,
               menus: windowProvidedMenus,
             ),
         ],
@@ -911,8 +906,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                               ),
                                             ),
                                             WorkbenchPanelResizeHandle(
-                                              tooltip: tr(context,
-                                                  en: 'Resize sidebar', zh: '调整侧栏宽度'),
+                                              tooltip: context.l10n.wbPageResizeSidebar,
                                               onDrag: (dx) => setState(() {
                                                 final maxSidebarWidth = (bodyWidth -
                                                         WorkbenchPanelLayout.minChatWidth -
@@ -1053,8 +1047,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
                                                     top: 0,
                                                     bottom: 0,
                                                     child: WorkbenchPanelResizeHandle(
-                                                      tooltip: tr(context,
-                                                          en: 'Resize inspector', zh: '调整检查器宽度'),
+                                                      tooltip: context.l10n.wbPageResizeInspector,
                                                       onDrag: (dx) => setState(() {
                                                         final maxInspectorWidth = (bodyWidth -
                                                                 WorkbenchPanelLayout.minChatWidth -

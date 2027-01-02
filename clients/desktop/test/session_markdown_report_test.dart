@@ -11,7 +11,7 @@ void main() {
       sessions: [
         SessionEntity(
           sessionId: 'ses_a',
-          workspaceRoots: const ['/tmp/ws'],
+          workspaceRoots: ['/tmp/ws'],
           createdAt: 1,
           updatedAt: 2,
           title: 'Demo',
@@ -20,7 +20,7 @@ void main() {
       session: SessionViewState(
         activeModel: 'deepseek/deepseek-chat',
         preset: 'build',
-        cards: const [
+        cards: [
           TimelineCard(
             kind: TimelineCardKind.user,
             title: 'User',

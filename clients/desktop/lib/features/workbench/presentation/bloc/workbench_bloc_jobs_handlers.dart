@@ -63,7 +63,8 @@ extension _WorkbenchBlocJobsHandlers on WorkbenchBloc {
           }
         },
       );
-    } catch (_) {
+    } catch (e, st) {
+      logIgnoredError('jobs.stream', e, st);
       _jobStreamSub = null;
       _jobStreamJobId = null;
       _syncJobPollTimer(sessionId, jobId);

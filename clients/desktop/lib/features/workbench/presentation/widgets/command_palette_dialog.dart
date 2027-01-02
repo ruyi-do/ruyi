@@ -8,7 +8,6 @@ import 'package:path/path.dart' as p;
 import '../../../../app/di/injection.dart';
 import '../../../../core/platform/macos_bridge.dart';
 import '../../../../core/theme/ruyi_theme.dart';
-import '../../../../core/utils/app_strings.dart';
 import '../../../host_connection/presentation/bloc/host_bloc.dart';
 import '../../../host_connection/presentation/bloc/host_event.dart';
 import '../../../updater/presentation/cubit/update_cubit.dart';
@@ -49,6 +48,7 @@ String _formatPaletteTime(int updatedAt) {
 
 class CommandPaletteDialog extends StatefulWidget {
   const CommandPaletteDialog({
+    super.key,
     required this.wbBloc,
     required this.hostBloc,
     required this.onToggleSidebar,
@@ -255,14 +255,14 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
     final wsName = p.basename(activeRoot).isEmpty ? activeRoot : p.basename(activeRoot);
     final entries = <_PaletteEntry>[
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.newRealSession,
         hint: '⌘N',
         icon: RuyiIcons.add,
         run: () => widget.onNewSession(),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.newDryRunSession,
         hint: '/dry-run',
         icon: RuyiIcons.test,
@@ -271,8 +271,8 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         ),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
-        label: tr(context, en: 'New replay session', zh: '新建回放会话'),
+        section: context.l10n.cmddlgActions,
+        label: context.l10n.cmddlgNewReplaySession,
         hint: '/replay',
         icon: RuyiIcons.retry,
         run: () => widget.wbBloc.add(
@@ -280,7 +280,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         ),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.openWorkspace,
         hint: '⌘O',
         icon: RuyiIcons.folderAdd,
@@ -293,82 +293,80 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       ),
       if (wbState.activeSessionId != null)
         _PaletteEntry(
-          section: tr(context, en: 'Actions', zh: '操作'),
+          section: context.l10n.cmddlgActions,
           label: l10n.compactContext,
           hint: '/compact',
           icon: RuyiIcons.collapseAlt,
           run: () => widget.wbBloc.add(const WorkbenchCompactRequested()),
         ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.openOverviewCmd,
         hint: '⌘1',
         icon: RuyiIcons.overview,
         run: () => widget.onOpenInspectorTab(InspectorTabKind.overview),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.openDiffCmd,
         hint: '⌘2',
         icon: RuyiIcons.fileDiff,
         run: () => widget.onOpenInspectorTab(InspectorTabKind.review),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.openJobsCmd,
         hint: '⌘3',
         icon: RuyiIcons.terminal,
         run: () => widget.onOpenInspectorTab(InspectorTabKind.terminal),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
-        label: tr(context, en: 'Open Files', zh: '打开文件'),
+        section: context.l10n.cmddlgActions,
+        label: context.l10n.cmddlgOpenFiles,
         hint: '⌘4',
         icon: RuyiIcons.file,
         run: () => widget.onOpenInspectorTab(InspectorTabKind.files),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
-        label: tr(context, en: 'Open Browser', zh: '打开浏览器'),
+        section: context.l10n.cmddlgActions,
+        label: context.l10n.cmddlgOpenBrowser,
         hint: '⌘5',
         icon: RuyiIcons.browser,
         run: () => widget.onOpenInspectorTab(InspectorTabKind.browser),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.toggleSidebar,
         hint: '⌘\\',
         icon: RuyiIcons.sidebar,
         run: widget.onToggleSidebar,
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
-        label: tr(
-          context,
-          en: wbState.showAuditCards ? 'Hide audit trail' : 'Show audit trail',
-          zh: wbState.showAuditCards ? '隐藏审计轨迹' : '显示审计轨迹',
-        ),
+        section: context.l10n.cmddlgActions,
+        label: wbState.showAuditCards
+            ? context.l10n.cmddlgHideAuditTrail
+            : context.l10n.cmddlgShowAuditTrail,
         hint: '',
         icon: RuyiIcons.policy,
         run: () => widget.wbBloc
             .add(WorkbenchAuditVisibilityChanged(!wbState.showAuditCards)),
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.providerKeysMenu,
         hint: '⇧⌘K',
         icon: RuyiIcons.apiKey,
         run: widget.onOpenAuth,
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.preferencesMenu,
         hint: '⌘,',
         icon: RuyiIcons.filters,
         run: widget.onOpenSettings,
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.checkForUpdatesCmd,
         hint: l10n.updatesSection,
         icon: RuyiIcons.update,
@@ -380,7 +378,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         },
       ),
       _PaletteEntry(
-        section: tr(context, en: 'Actions', zh: '操作'),
+        section: context.l10n.cmddlgActions,
         label: l10n.hostConnection,
         hint: '${l10n.localLabel} / ${l10n.remoteLabel}',
         icon: RuyiIcons.host,
@@ -388,18 +386,18 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       ),
       if (wbState.activeSessionId != null)
         _PaletteEntry(
-          section: tr(context, en: 'Actions', zh: '操作'),
-          label: tr(context, en: 'Export session as Markdown report', zh: '导出会话为 Markdown 报告'),
+          section: context.l10n.cmddlgActions,
+          label: context.l10n.cmddlgExportSessionAsMarkdownReport,
           hint: '.md',
           icon: RuyiIcons.note,
           run: widget.onExportMarkdown,
         ),
       for (final s in wbState.sessions)
         _PaletteEntry(
-          section: tr(context, en: 'Sessions', zh: '会话'),
+          section: context.l10n.cmddlgSessions,
           label: s.title.isNotEmpty
               ? s.title
-              : tr(context, en: 'Untitled session', zh: '未命名会话'),
+              : context.l10n.cmddlgUntitledSession,
           hint: [
             if (wsName.isNotEmpty) wsName,
             if (_formatPaletteTime(s.updatedAt).isNotEmpty)
@@ -411,7 +409,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       for (final sk in wbState.skills)
         if (sk.enabled)
           _PaletteEntry(
-            section: tr(context, en: 'Skills', zh: '技能'),
+            section: context.l10n.cmddlgSkills,
             label: '/${sk.name}',
             hint: sk.description.isNotEmpty ? sk.description : sk.source,
             icon: RuyiIcons.sparkles,
@@ -431,7 +429,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
       ...matched,
       for (final f in _files)
         _PaletteEntry(
-          section: tr(context, en: 'Files', zh: '文件'),
+          section: context.l10n.cmddlgFiles,
           label: f.path,
           hint: p.extension(f.path).replaceFirst('.', ''),
           icon: RuyiIcons.file,
@@ -439,7 +437,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         ),
       for (final m in _messageHits)
         _PaletteEntry(
-          section: tr(context, en: 'Messages', zh: '消息命中'),
+          section: context.l10n.cmddlgMessages,
           label: _messagePreviewLabel(context, m),
           hint: m.sessionTitle.isNotEmpty &&
                   m.sessionTitle != _messagePreviewLabel(context, m)
@@ -461,7 +459,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
     final preview = stripMarkdownForPreview(hit.snippet);
     if (preview.isNotEmpty) return preview;
     if (hit.sessionTitle.isNotEmpty) return hit.sessionTitle;
-    return tr(context, en: 'Message result', zh: '消息命中');
+    return context.l10n.cmddlgMessageResult;
   }
 
   KeyEventResult _handleKey(WorkbenchState wbState, KeyEvent event) {
@@ -712,27 +710,27 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                   runSpacing: 4,
                   children: [
                     _PaletteFilterChip(
-                      label: tr(context, en: 'All', zh: '全部'),
+                      label: context.l10n.pluginsViewAll,
                       selected: _messageFilter == 'all',
                       onTap: () => _setMessageFilter('all'),
                     ),
                     _PaletteFilterChip(
-                      label: tr(context, en: 'User', zh: '用户'),
+                      label: context.l10n.cmddlgUser,
                       selected: _messageFilter == 'user',
                       onTap: () => _setMessageFilter('user'),
                     ),
                     _PaletteFilterChip(
-                      label: tr(context, en: 'Assistant', zh: '助手'),
+                      label: context.l10n.cmddlgAssistant,
                       selected: _messageFilter == 'assistant',
                       onTap: () => _setMessageFilter('assistant'),
                     ),
                     _PaletteFilterChip(
-                      label: tr(context, en: 'Tools', zh: '工具'),
+                      label: context.l10n.metricTools,
                       selected: _messageFilter == 'tool',
                       onTap: () => _setMessageFilter('tool'),
                     ),
                     _PaletteFilterChip(
-                      label: tr(context, en: 'Titles', zh: '标题'),
+                      label: context.l10n.cmddlgTitles,
                       selected: _messageFilter == 'title',
                       onTap: () => _setMessageFilter('title'),
                     ),
@@ -743,7 +741,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
               child: rows.isEmpty
                   ? Center(
                       child: Text(
-                        tr(context, en: 'No matching commands', zh: '没有匹配的命令'),
+                        context.l10n.cmddlgNoMatchingCommands,
                         style: RuyiTextStyles.bodySmall.copyWith( color: palette.textMuted),
                       ),
                     )
@@ -778,8 +776,8 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                         ),
                   label: Text(
                     _messageLoadingMore
-                        ? tr(context, en: 'Loading messages…', zh: '正在加载消息…')
-                        : tr(context, en: 'Load more messages', zh: '加载更多消息'),
+                        ? context.l10n.cmddlgLoadingMessages
+                        : context.l10n.cmddlgLoadMoreMessages,
                     style: RuyiTextStyles.caption.copyWith(
                       color: palette.textSecondary,
                     ),
@@ -797,11 +795,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      tr(
-                        context,
-                        en: '↑↓ Select · ⏎ Open · esc Close',
-                        zh: '↑↓ 选择 · ⏎ 打开 · esc 关闭',
-                      ),
+                      context.l10n.cmddlgSelectOpenEscClose,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: RuyiTextStyles.caption.copyWith(
@@ -811,11 +805,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    tr(
-                      context,
-                      en: '${entries.length} results',
-                      zh: '${entries.length} 项结果',
-                    ),
+                    context.l10n.cmddlgResults((entries.length).toString()),
                     style: RuyiTextStyles.caption.copyWith(
                       color: palette.textMuted,
                       fontFeatures: const [FontFeature.tabularFigures()],

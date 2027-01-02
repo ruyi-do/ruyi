@@ -4,6 +4,7 @@ import '../../../../core/theme/ruyi_theme.dart';
 
 class WorkbenchPanelResizeHandle extends StatefulWidget {
   const WorkbenchPanelResizeHandle({
+    super.key,
     required this.tooltip,
     required this.onDrag,
     this.onDragEnd,
