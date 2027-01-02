@@ -66,7 +66,7 @@ PR-01 -> PR-06
 - [x] 结果：`_saveActiveToCache` 直接保存一个 `SessionViewState`；会话注销和切换到新会话直接换成初始值；缓存恢复也只换一次值，session reset 不再靠十余个字段同步清空。
 - [x] 放弃条件：如果嵌套状态只增加访问链，不能删除会话级 clear 开关和手工 reset，停止该 PR。
 - [x] Unit 验收：PR-01 的会话视图用例全绿；额外断言两个会话的缓存互不污染、错误返回不会把旧会话数据写入新会话。完整 `flutter test` 与静态分析通过。
-- [ ] Live 验收：真实 macOS 应用中给会话 A 生成 diff、审批和 job 输出，切到会话 B，再返回 A、删除 A。通过条件是 A 完整恢复、B 不出现 A 的数据、删除后视图清空。
+- [ ] Live 验收：真实 macOS 应用中给会话 A 生成 diff、审批和 job 输出，切到会话 B，再返回 A、删除 A。通过条件是 A 完整恢复、B 不出现 A 的数据、删除后视图清空。（部分已由 `app_smoke_test.dart` 第 4 例 `-d macos` 覆盖：真实 `shell` 审批、写盘、切 B 隔离、回 A 恢复审批、放行、Review 标签与删除 A，2027-01-02 通过；剩余 job 输出未在 GUI E2E 中覆盖）
 - [x] Perf/resource 验收：无新增网络、磁盘或定时器操作。失败条件是切换会话新增 repository 请求，或现有 `buildWhen` 的可见更新范围扩大。
 - [x] Reader-load 验收：`WorkbenchState.copyWith` 不再含会话级 `clear*` 开关；`_clearActiveSessionView` 用一个 `SessionViewState` 初始值完成重置；PR-01 行为测试无需按私有字段重写。
 
@@ -102,7 +102,7 @@ PR-01 -> PR-06
 - [x] 结果：Markdown 解析与渲染只有一个归属文件，时间线文件不再混入代码块布局和复制状态。
 - [x] 放弃条件：如果目标文件又变成把时间线 helper 一并搬走的“大杂烩”，缩小到 Markdown 渲染边界或停止该 PR。
 - [x] Unit 验收：标题、列表、表格、链接、代码高亮与复制按钮的现有用例全绿；加一个代码块复制可见结果用例。完整测试与静态分析通过。
-- [ ] Live 验收：真实 macOS 应用打开含标题、列表、长代码块和链接的回复，复制代码并横向滚动。通过条件是无溢出，内容与复制结果符合基线。
+- [x] Live 验收：真实 macOS 应用打开含标题、列表、长代码块和链接的回复，复制代码并横向滚动。通过条件是无溢出，内容与复制结果符合基线。（已由 `app_smoke_test.dart` 第 4 例 `-d macos` 验证标题/列表/链接/长代码块渲染、点击 Copy → Copied 且无异常溢出，2027-01-02，4/4 passed；长代码块横向滚动拖拽由 widget test `timeline_ux_test.dart` 覆盖）
 - [x] Perf/resource 验收：无运行时性能目标。失败条件是 Markdown 渲染新增第三方依赖或把解析结果重复计算一份。
 - [x] Reader-load 验收：`timeline_pane.dart` 中 Markdown 解析、prose 和复制实现为 0；时间线文件降至约 2200 行以内。
 

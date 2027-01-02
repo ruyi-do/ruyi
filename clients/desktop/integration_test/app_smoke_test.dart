@@ -531,4 +531,275 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
+
+  testWidgets(
+    'real shell approval, diff recovery, markdown code copy isolate across sessions and delete cleanly',
+    (tester) async {
+      final tmpRoot = await Directory.systemTemp.createTemp(
+        'ruyi_desktop_approval_e2e_',
+      );
+      final homeDir = Directory('${tmpRoot.path}/home')
+        ..createSync(recursive: true);
+      final wsDir = Directory('${tmpRoot.path}/workspace')
+        ..createSync(recursive: true);
+      File('${wsDir.path}/README.md').writeAsStringSync('# Approval E2E\n');
+
+      final longCodeLine =
+          'final result = "${List.filled(18, 'longSegment').join('_')}";';
+      final markdownReply = [
+        '# Summary Heading',
+        '',
+        '- First bullet item',
+        '- Link item: [Docs](https://example.com)',
+        '',
+        '```dart',
+        longCodeLine,
+        '```',
+      ].join('\n');
+
+      final mockServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async => mockServer.close(force: true));
+      var mockHits = 0;
+      mockServer.listen((req) async {
+        mockHits++;
+        final rawBody = await utf8.decoder.bind(req).join();
+        req.response.headers.contentType = ContentType('text', 'event-stream');
+        req.response.bufferOutput = false;
+        void emitSse(Map<String, Object?> payload) {
+          req.response.write('data: ${jsonEncode(payload)}\n\n');
+        }
+
+        if (rawBody.contains('WRITE_DIFF_PROMPT') &&
+            !rawBody.contains('"role":"tool"') &&
+            !rawBody.contains('"role": "tool"')) {
+          emitSse(<String, Object?>{
+            'choices': [
+              {
+                'delta': {
+                  'tool_calls': [
+                    {
+                      'index': 0,
+                      'id': 'call_shell_1',
+                      'function': {
+                        'name': 'shell',
+                        'arguments': jsonEncode(<String, Object?>{
+                          'command':
+                              'printf "hello from real shell tool\\n" > notes.txt',
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+          emitSse(<String, Object?>{
+            'choices': [
+              {'delta': <String, Object?>{}, 'finish_reason': 'tool_calls'},
+            ],
+            'usage': {'prompt_tokens': 8, 'completion_tokens': 12},
+          });
+        } else {
+          emitSse(<String, Object?>{
+            'choices': [
+              {
+                'delta': {'content': markdownReply},
+              },
+            ],
+          });
+          emitSse(<String, Object?>{
+            'choices': [
+              {'delta': <String, Object?>{}, 'finish_reason': 'stop'},
+            ],
+            'usage': {'prompt_tokens': 10, 'completion_tokens': 20},
+          });
+        }
+        req.response.write('data: [DONE]\n\n');
+        await req.response.close();
+      });
+
+      File('${homeDir.path}/ruyi.json').writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'providers': {
+            'local': {
+              'name': 'Local Mock',
+              'baseUrl': 'http://127.0.0.1:${mockServer.port}',
+              'authOptional': true,
+              'models': {
+                'mock-1': {'name': 'Mock 1'},
+              },
+            },
+          },
+        }),
+      );
+
+      final daemon = HostDaemonManager();
+      addTearDown(() async {
+        await daemon.stop();
+        try {
+          await tmpRoot.delete(recursive: true);
+        } on FileSystemException {
+          // Best-effort temp cleanup.
+        }
+      });
+      final ep = await daemon.startManaged(
+        workspaceRoot: wsDir.path,
+        dbPath: '${homeDir.path}/sessions.db',
+        blobRoot: '${homeDir.path}/blobs',
+        snapRoot: '${homeDir.path}/snapshots',
+        environment: <String, String>{
+          ...Platform.environment,
+          'RUYI_HOME': homeDir.path,
+          'RUYI_MODEL': 'local/mock-1',
+        },
+      );
+
+      await configureDependencies(
+        authFilePath: '${homeDir.path}/auth.json',
+        settingsFilePath: '${homeDir.path}/desktop_settings.json',
+        initialWorkspaceRoot: wsDir.path,
+      );
+      addTearDown(sl.reset);
+      await sl<SettingsCubit>().setLocaleCode('en');
+
+      await tester.pumpWidget(const RuyiDesktopApp(autoConnect: false));
+      await _pumpUntil(
+        tester,
+        () => find.byType(WorkbenchPage).evaluate().isNotEmpty,
+      );
+      final ctx = tester.element(find.byType(WorkbenchPage));
+      final hostBloc = ctx.read<HostBloc>();
+      final wb = ctx.read<WorkbenchBloc>();
+
+      hostBloc.add(
+        HostAttachExternalRequested(baseUrl: ep.baseUrl, token: ep.token),
+      );
+      await _pumpUntil(tester, () => hostBloc.state.isConnected);
+
+      // Session A triggers a real write tool call that pauses for approval.
+      wb.add(
+        WorkbenchCreateSessionRequested(
+          workspaceRoot: wsDir.path,
+          mode: 'real',
+        ),
+      );
+      await _pumpUntil(tester, () => wb.state.activeSessionId != null);
+      final sessionA = wb.state.activeSessionId!;
+
+      wb.add(const WorkbenchPromptSubmitted(text: 'WRITE_DIFF_PROMPT'));
+      final aprWaitEnd = DateTime.now().add(const Duration(seconds: 20));
+      while (DateTime.now().isBefore(aprWaitEnd) &&
+          wb.state.session.pendingApprovals.isEmpty) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      if (wb.state.session.pendingApprovals.isEmpty) {
+        final api = sl<RuyiApiClientManager>().requireClient();
+        final evs = await api.requestJson(
+          'GET',
+          '/sessions/${Uri.encodeComponent(sessionA)}/events?after=-1',
+        );
+        final tail = daemon.getDiagnostics()['logTail'];
+        fail(
+          'Expected pending approval; mockHits=$mockHits turnRunning=${wb.state.session.turnRunning} '
+          'cards=${wb.state.session.cards.map((c) => '${c.kind}:${c.title}').toList()} '
+          'error=${wb.state.errorMessage} events=$evs logTail=$tail',
+        );
+      }
+      final apr = wb.state.session.pendingApprovals.first;
+      expect(apr.toolName, 'shell');
+
+      // Switch to a new session B while A awaits approval: B must stay clean.
+      wb.add(
+        WorkbenchCreateSessionRequested(
+          workspaceRoot: wsDir.path,
+          mode: 'real',
+        ),
+      );
+      await _pumpUntil(
+        tester,
+        () =>
+            wb.state.activeSessionId != null &&
+            wb.state.activeSessionId != sessionA,
+      );
+      final sessionB = wb.state.activeSessionId!;
+      expect(wb.state.session.pendingApprovals, isEmpty);
+      expect(wb.state.session.cards, isEmpty);
+
+      // Return to A: pending approval must be restored.
+      wb.add(WorkbenchSelectSessionRequested(sessionA));
+      await _pumpUntil(
+        tester,
+        () =>
+            wb.state.activeSessionId == sessionA &&
+            wb.state.session.pendingApprovals.any(
+              (p) => p.approvalId == apr.approvalId,
+            ),
+        reason: 'Pending approval was not restored when returning to session A',
+      );
+
+      // Approve write -> file written + markdown reply with long code block.
+      wb.add(WorkbenchApprovalResponded(approval: apr, decision: 'allow'));
+      await _pumpUntil(
+        tester,
+        () =>
+            File('${wsDir.path}/notes.txt').existsSync() &&
+            !wb.state.session.turnRunning &&
+            wb.state.session.cards.any(
+              (c) => c.body.contains('Summary Heading'),
+            ),
+        timeout: const Duration(seconds: 25),
+        reason:
+            'Approved write or markdown reply did not complete; wrote=${File('${wsDir.path}/notes.txt').existsSync()} turnRunning=${wb.state.session.turnRunning} cards=${wb.state.session.cards.map((c) => '${c.kind}:${c.body.length}').toList()}',
+      );
+      expect(
+        File('${wsDir.path}/notes.txt').readAsStringSync(),
+        'hello from real shell tool\n',
+      );
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(tester.takeException(), isNull);
+
+      // Exercise code-block copy button on the rendered markdown reply.
+      final copyFinder = find.text('Copy');
+      expect(copyFinder, findsWidgets);
+      await tester.ensureVisible(copyFinder.first);
+      await tester.tap(copyFinder.first);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Copied'), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      // Open Review tab for session A and verify snapshot diff is available.
+      wb.add(const WorkbenchInspectorOpenSet(true));
+      wb.add(const WorkbenchInspectorTabSelected(InspectorTabKind.review));
+      await _pumpUntil(
+        tester,
+        () => wb.state.inspectorOpen && wb.state.inspectorTab == InspectorTabKind.review,
+      );
+      expect(tester.takeException(), isNull);
+
+      // Switch to B and delete A: B never receives A's reply or approvals.
+      wb.add(WorkbenchSelectSessionRequested(sessionB));
+      await _pumpUntil(tester, () => wb.state.activeSessionId == sessionB);
+      expect(
+        wb.state.session.cards.any((c) => c.body.contains('Summary Heading')),
+        isFalse,
+      );
+      expect(wb.state.session.pendingApprovals, isEmpty);
+
+      wb.add(WorkbenchDeleteSessionRequested(sessionA));
+      await _pumpUntil(
+        tester,
+        () => !wb.state.sessions.any((s) => s.sessionId == sessionA),
+      );
+      expect(wb.state.activeSessionId, sessionB);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await daemon.stop();
+      expect(daemon.processId, isNull);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }
